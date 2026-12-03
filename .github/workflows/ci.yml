@@ -117,7 +117,7 @@ jobs:
           if [ "$status" -ne 0 ]; then
             # The workflow log cannot be downloaded in this environment, so the
             # reason of the failure is published as check annotations.
-            echo "$out" | grep -E -A3 'What went wrong|error:|Execution failed' | head -30 | while IFS= read -r line; do
+            echo "$out" | grep -E -A6 'What went wrong|A problem occurred|error:' | grep -v '^--$' | head -40 | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit "$status"
