@@ -6,7 +6,7 @@ android {
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/vdsgram-assets')
     defaultConfig {
         applicationId 'org.vdsgram.lite'
-        minSdk 24
+        minSdk 23
         targetSdk 35
         versionCode 1
         versionName '0.1-experimental'

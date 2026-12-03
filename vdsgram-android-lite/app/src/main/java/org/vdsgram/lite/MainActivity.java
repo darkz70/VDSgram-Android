@@ -17,8 +17,8 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -34,12 +34,25 @@ public final class MainActivity extends Activity {
     private volatile boolean running;
     private volatile boolean redrawRequested;
     private long generation;
+    private String screen = "auth";
+    private boolean openedChat;
+    private int colorBackground, colorSurface, colorSurfaceAlt, colorPrimary, colorText, colorSecondary, colorDivider, colorDanger, colorHint;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(244, 244, 245));
-        getWindow().setNavigationBarColor(Color.rgb(244, 244, 245));
+        colorBackground = getResources().getColor(R.color.vds_background);
+        colorSurface = getResources().getColor(R.color.vds_surface);
+        colorSurfaceAlt = getResources().getColor(R.color.vds_surface_alt);
+        colorPrimary = getResources().getColor(R.color.vds_primary);
+        colorText = getResources().getColor(R.color.vds_text);
+        colorSecondary = getResources().getColor(R.color.vds_text_secondary);
+        colorDivider = getResources().getColor(R.color.vds_divider);
+        colorDanger = getResources().getColor(R.color.vds_danger);
+        colorHint = getResources().getColor(R.color.vds_hint);
+        getWindow().setStatusBarColor(colorSurfaceAlt);
+        getWindow().setNavigationBarColor(colorSurfaceAlt);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(colorBackground));
         startSession();
     }
 
@@ -58,6 +71,13 @@ public final class MainActivity extends Activity {
                 }
                 bytes = out.toByteArray();
             }
+            if (bytes.length == 0) {
+                // The debug build has no credentials. The stock server list and
+                // a sign-in with the client's own request flow are unavailable
+                // without an api_id, so explain instead of showing a blank screen.
+                showMissingBuild();
+                return;
+            }
             JSONObject config = new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
             if (config.optInt("api_id") <= 0 || config.optString("api_hash").isEmpty())
                 throw new IllegalStateException("Missing application API configuration");
@@ -72,19 +92,42 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void showMissingBuild() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(colorBackground);
+        int pad = dp(28);
+        box.setPadding(pad, pad, pad, pad);
+        TextView title = new TextView(this);
+        title.setText("VDSgram");
+        title.setTextColor(colorText);
+        title.setTextSize(24);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView message = new TextView(this);
+        message.setText("This build has no Telegram application credentials. Rebuild it with TG_API_ID and TG_API_HASH.");
+        message.setTextColor(colorSecondary);
+        message.setTextSize(15);
+        message.setPadding(0, dp(12), 0, 0);
+        box.addView(title);
+        box.addView(message);
+        setContentView(box);
+    }
+
     private void showStartupError() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         box.setPadding(pad, pad, pad, pad);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(colorBackground);
         TextView message = new TextView(this);
-        message.setText("Не удалось открыть VDSgram. Проверьте настройки сборки или попробуйте ещё раз.");
+        message.setText("VDSgram could not open the Telegram session. Check the connection and try again.");
+        message.setTextColor(colorText);
         box.addView(message);
-        Button retry = new Button(this);
-        retry.setText("Повторить");
+        TextView retry = actionLabel("Try again", colorPrimary);
         retry.setOnClickListener(v -> startSession());
         box.addView(retry);
-        setContentView(box);
     }
 
     private void startPolling(long session) {
@@ -138,8 +181,12 @@ public final class MainActivity extends Activity {
             String focusedId = focused instanceof EditText && focused.getTag() instanceof String ? (String) focused.getTag() : null;
             String focusedValue = focusedId == null ? null : ((EditText) focused).getText().toString();
             int cursor = focusedId == null ? 0 : ((EditText) focused).getSelectionStart();
-            View root = render(new JSONObject(json), 0);
-            setContentView(root);
+            JSONObject view = new JSONObject(json);
+            String nextScreen = isChatView(view) ? "chat" : (hasId(view, "phone") || hasId(view, "code") || hasId(view, "password") || hasId(view, "first_name") ? "auth" : (hasId(view, "search") ? "chats" : "other"));
+            boolean enteringChat = "chat".equals(nextScreen) && !openedChat;
+            screen = nextScreen;
+            openedChat = "chat".equals(nextScreen);
+            View root = buildRoot(view, enteringChat);
             if (focusedId != null) {
                 View replacement = root.findViewWithTag(focusedId);
                 if (replacement instanceof EditText) {
@@ -160,6 +207,210 @@ public final class MainActivity extends Activity {
         if (session == 0 || action == null) return;
         if (!input) redrawRequested = true;
         VdsgramNative.nativeAction(session, action.toString());
+    }
+
+    // ------------------------------------------------------------------
+    // Chrome around the Rust screen: Telegram's header and message composer.
+    // ------------------------------------------------------------------
+
+    private boolean hasId(JSONObject node, String id) {
+        if (id.equals(node.optString("id"))) return true;
+        JSONArray children = node.optJSONArray("children");
+        if (children != null) for (int i = 0; i < children.length(); i++) {
+            JSONObject child = children.optJSONObject(i);
+            if (child != null && hasId(child, id)) return true;
+        }
+        JSONObject tap = node.optJSONObject("child");
+        return tap != null && hasId(tap, id);
+    }
+
+    /** The whole activity: Telegram's header, then the Rust screen. */
+    private View buildRoot(JSONObject view, boolean enteringChat) {
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(colorBackground);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(colorBackground);
+        frame.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        JSONObject screenNode = screenNode(view);
+        if ("chat".equals(screen)) {
+            String[] header = chatHeaderTexts(screenNode);
+            page.addView(chatHeader(header[0], header[1]));
+            // The Rust header row (avatar, title, status) is drawn by Android now.
+            JSONObject withoutHeader = withoutFirstChild(screenNode);
+            View conversation = render(withoutHeader, 0);
+            page.addView(conversation, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            if (enteringChat) {
+                // The most recent messages are at the bottom, as in Telegram.
+                conversation.post(() -> {
+                    View list = findList(conversation);
+                    if (list != null) list.setScrollY(list.getBottom());
+                });
+            }
+        } else {
+            page.addView(render(screenNode, 0), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        return frame;
+    }
+
+    /** The second child of the root column is the screen; the first is the status strip. */
+    private JSONObject screenNode(JSONObject view) {
+        JSONArray children = view.optJSONArray("children");
+        if (children != null && children.length() > 1) {
+            JSONObject screen = children.optJSONObject(1);
+            if (screen != null) return screen;
+        }
+        return view;
+    }
+
+    private JSONObject withoutFirstChild(JSONObject node) {
+        try {
+            JSONObject copy = new JSONObject(node.toString());
+            JSONArray children = copy.optJSONArray("children");
+            if (children != null) {
+                JSONArray kept = new JSONArray();
+                for (int i = 1; i < children.length(); i++) kept.put(children.get(i));
+                copy.put("children", kept);
+            }
+            return copy;
+        } catch (Exception ignored) {
+            return node;
+        }
+    }
+
+    private TextView chatHeader(String title, String subtitle) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(colorSurface);
+        bar.setPadding(dp(4), dp(6), dp(8), dp(6));
+        TextView back = new TextView(this);
+        back.setText("\u2039");
+        back.setTextSize(30);
+        back.setGravity(Gravity.CENTER);
+        back.setTextColor(colorPrimary);
+        back.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        back.setOnClickListener(v -> goBack());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        TextView heading = new TextView(this);
+        heading.setText(title == null || title.isEmpty() ? "Chat" : title);
+        heading.setTextSize(17);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTextColor(colorText);
+        heading.setSingleLine(true);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView status = new TextView(this);
+            status.setText(subtitle);
+            status.setTextSize(12);
+            status.setTextColor(colorSecondary);
+            status.setSingleLine(true);
+            LinearLayout column = new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setPadding(0, dp(4), 0, dp(4));
+            column.addView(heading);
+            column.addView(status);
+            bar.addView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else {
+            heading.setPadding(0, dp(4), 0, dp(4));
+            bar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        return bar;
+    }
+
+    /** Title and status from the conversation header of `vdsgram-ui`. */
+    private String[] chatHeaderTexts(JSONObject screen) {
+        String[] result = new String[] { "Chat", "" };
+        JSONArray children = screen.optJSONArray("children");
+        if (children == null || children.length() == 0) return result;
+        JSONObject header = children.optJSONObject(0);
+        if (header == null) return result;
+        String title = findAvatarTitle(header);
+        if (title != null) result[0] = title;
+        JSONArray row = header.optJSONArray("children");
+        if (row != null) for (int i = 0; i < row.length(); i++) {
+            JSONObject child = row.optJSONObject(i);
+            if (child == null || !"column".equals(child.optString("type"))) continue;
+            String secondary = findSecondaryText(child);
+            if (secondary != null) result[1] = secondary;
+            break;
+        }
+        return result;
+    }
+
+    private void goBack() {
+        openedChat = false;
+        sendJson("{\"type\":\"back\"}", false);
+    }
+
+    private void sendJson(String json, boolean input) {
+        long session = handle;
+        if (session == 0) return;
+        if (!input) redrawRequested = true;
+        VdsgramNative.nativeAction(session, json);
+    }
+
+    private View findList(View view) {
+        if (view instanceof ScrollView) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findList(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private JSONObject findId(JSONObject node, String id) {
+        if (id.equals(node.optString("id"))) return node;
+        JSONArray children = node.optJSONArray("children");
+        if (children != null) for (int i = 0; i < children.length(); i++) {
+            JSONObject child = children.optJSONObject(i);
+            if (child != null) {
+                JSONObject found = findId(child, id);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private String findAvatarTitle(JSONObject node) {
+        if ("avatar".equals(node.optString("type"))) return node.optString("title");
+        JSONArray children = node.optJSONArray("children");
+        if (children != null) for (int i = 0; i < children.length(); i++) {
+            JSONObject child = children.optJSONObject(i);
+            if (child != null) {
+                String found = findAvatarTitle(child);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private String findSecondaryText(JSONObject node) {
+        JSONArray children = node.optJSONArray("children");
+        if (children == null) return null;
+        for (int i = children.length() - 1; i >= 0; i--) {
+            JSONObject child = children.optJSONObject(i);
+            if (child == null) continue;
+            if ("text".equals(child.optString("type"))) {
+                JSONArray spans = child.optJSONArray("spans");
+                if (spans != null && spans.length() > 0) return spans.optJSONObject(0).optString("text");
+            }
+        }
+        return null;
+    }
+
+    private TextView actionLabel(String label, int color) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextSize(15);
+        view.setTextColor(color);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return view;
     }
 
     private View render(JSONObject node, int depth) throws Exception {
@@ -196,6 +447,8 @@ public final class MainActivity extends Activity {
                 if (childStyle != null) {
                     JSONObject margin = childStyle.optJSONObject("margin");
                     if (margin != null) params.setMargins(dp(margin.optInt("left")), dp(margin.optInt("top")), dp(margin.optInt("right")), dp(margin.optInt("bottom")));
+                    int minHeight = childStyle.optInt("min_height", 0);
+                    if (minHeight > 0) view.setMinimumHeight(dp(minHeight));
                 }
                 layout.addView(view, params);
             }
@@ -233,12 +486,24 @@ public final class MainActivity extends Activity {
             button.setGravity(Gravity.CENTER);
             button.setTextSize(15);
             button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            button.setMinHeight(dp(46));
+            button.setMinHeight(dp(40));
             JSONObject action = node.optJSONObject("action");
             boolean composer = action != null && "send_message".equals(action.optString("type"));
+            if (composer) button.setTextSize(14);
             button.setEnabled(composer || node.optBoolean("enabled", true));
             button.setAlpha(button.isEnabled() ? 1f : 0.5f);
-            applyStyle(button, node.optJSONObject("style"));
+            JSONObject style = node.optJSONObject("style");
+            applyStyle(button, style);
+            boolean filled = style != null && style.optString("background", "null") != "null"
+                    && !"null".equals(style.optString("background", "null"));
+            if (filled) {
+                button.setPadding(dp(20), dp(10), dp(20), dp(10));
+            } else {
+                button.setTextSize(14);
+                button.setMinHeight(0);
+                button.setMinimumHeight(0);
+                button.setPadding(dp(6), dp(6), dp(6), dp(6));
+            }
             button.setOnClickListener(v -> send(action, false));
             return button;
         }
@@ -315,6 +580,9 @@ public final class MainActivity extends Activity {
         String background = style.optString("background", "");
         if (!background.isEmpty() && !"null".equals(background)) {
             view.setBackground(rounded(parseColor(background, Color.TRANSPARENT), (float) style.optDouble("radius", 0)));
+            if (view instanceof EditText) {
+                ((EditText) view).setBackground(rounded(parseColor(background, Color.WHITE), (float) Math.max(8, style.optDouble("radius", 8))));
+            }
         }
         JSONObject padding = style.optJSONObject("padding");
         if (padding != null) {

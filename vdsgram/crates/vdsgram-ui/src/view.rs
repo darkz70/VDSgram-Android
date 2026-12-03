@@ -46,7 +46,11 @@ fn button(state: &AppState, label: &str, action: Action, enabled: bool) -> Node 
 
 fn text_button(state: &AppState, label: &str, action: Action) -> Node {
     Node::button(label, action, true).with_style(
-        Style::default().color(state.theme.primary).padding_xy(8.0, 6.0).align(Align::Center),
+        Style::default()
+            .color(state.theme.primary)
+            .padding_xy(10.0, 10.0)
+            .radius(8.0)
+            .align(Align::Center),
     )
 }
 
@@ -121,9 +125,11 @@ fn auth_view(state: &AppState) -> Node {
     };
     let mut children = vec![
         text(state, title)
-            .with_style(Style::default().color(state.theme.text).bold().size(24.0)),
-        secondary(state, hint),
-        Node::spacer(16.0),
+            .with_style(Style::default().color(state.theme.text).bold().size(26.0).align(Align::Center)),
+        secondary(state, hint).with_style(
+            Style::default().color(state.theme.text_secondary).size(14.0).align(Align::Center),
+        ),
+        Node::spacer(20.0),
     ];
     children.extend(fields);
     children.push(Node::spacer(16.0));
@@ -141,17 +147,22 @@ fn auth_view(state: &AppState) -> Node {
 fn chat_list_view(state: &AppState) -> Node {
     let theme = &state.theme;
     let header = Node::Row {
-        style: Style::default().padding_xy(16.0, 12.0).gap(8.0).align(Align::Center),
+        style: Style::default()
+            .background(theme.surface)
+            .padding_xy(16.0, 10.0)
+            .gap(12.0)
+            .align(Align::Center),
         children: vec![
             text(state, "VDSgram").with_style(
-                Style::default().color(theme.text).bold().size(22.0).flex(1.0),
+                Style::default().color(theme.text).bold().size(24.0).flex(1.0),
             ),
             text_button(state, "Settings", Action::OpenSettings),
         ],
     };
     let search = Node::Column {
-        style: Style::default().padding_xy(16.0, 0.0),
-        children: vec![input(state, "search", &state.search, "Search", false)],
+        style: Style::default().background(theme.surface).padding_xy(12.0, 4.0),
+        children: vec![input(state, "search", &state.search, "Search", false)
+            .with_style(input_style(state).background(theme.surface_alt).radius(12.0))],
     };
     let chats = state.visible_chats();
     let mut rows = Vec::new();
@@ -208,7 +219,11 @@ fn chat_row(state: &AppState, chat: &Chat) -> Node {
         ));
     }
     let row = Node::Row {
-        style: Style::default().padding_xy(12.0, 8.0).gap(12.0).align(Align::Center),
+        style: Style::default()
+            .background(theme.surface)
+            .padding_xy(12.0, 9.0)
+            .gap(12.0)
+            .align(Align::Center),
         children: vec![
             avatar(&chat.title, chat.online),
             Node::Column {
@@ -274,10 +289,12 @@ fn chat_view(state: &AppState, peer: PeerId) -> Node {
     let header = Node::Row {
         style: Style::default()
             .background(theme.surface)
-            .padding_xy(8.0, 8.0)
-            .gap(8.0)
+            .padding_xy(12.0, 8.0)
+            .gap(10.0)
             .align(Align::Center),
         children: vec![
+            // The screen reader and the CLI still need a way back; the Android
+            // host replaces this label with a system back arrow.
             text_button(state, "Back", Action::Back),
             avatar(&title, chat.and_then(|chat| chat.online)),
             Node::Column {
@@ -327,14 +344,23 @@ fn chat_view(state: &AppState, peer: PeerId) -> Node {
     let draft = state.draft(peer).to_string();
     let composer = Node::Row {
         style: Style::default()
-            .background(theme.surface)
-            .padding(8.0)
+            .background(theme.background)
+            .padding_xy(8.0, 6.0)
             .gap(8.0)
             .align(Align::End),
         children: vec![
             input(state, "composer", &draft, "Message", true)
-                .with_style(input_style(state).flex(1.0)),
-            button(state, "Send", Action::SendMessage { peer }, !draft.trim().is_empty()),
+                .with_style(input_style(state).flex(1.0).radius(18.0)),
+            button(state, "Send", Action::SendMessage { peer }, !draft.trim().is_empty())
+                .with_style(
+                    Style::default()
+                        .background(theme.primary)
+                        .color(theme.on_primary)
+                        .bold()
+                        .padding_xy(18.0, 12.0)
+                        .radius(22.0)
+                        .align(Align::Center),
+                ),
         ],
     };
 
@@ -409,14 +435,17 @@ fn message_view(state: &AppState, message: &Message, chat: Option<&Chat>) -> Nod
                 .with_style(Style::default().color(theme.text_secondary).size(11.0)),
         );
     }
-    content.push(Node::Row { style: Style::default().gap(4.0), children: footer });
+    content.push(Node::Row {
+        style: Style::default().gap(4.0).justify(Justify::End),
+        children: footer,
+    });
 
     let mut children = vec![Node::Column {
         style: Style::default()
             .width(Size::Percent(78.0))
             .background(bubble)
-            .padding_xy(10.0, 6.0)
-            .radius(12.0)
+            .padding_xy(11.0, 7.0)
+            .radius(14.0)
             .gap(2.0),
         children: content,
     }];

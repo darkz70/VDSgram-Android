@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Telegram's own light theme colours. -->
+    <color name="vds_background">#FFFFFF</color>
+    <color name="vds_surface">#FFFFFF</color>
+    <color name="vds_surface_alt">#F4F4F5</color>
+    <color name="vds_primary">#3390EC</color>
+    <color name="vds_text">#000000</color>
+    <color name="vds_text_secondary">#707579</color>
+    <color name="vds_divider">#DADCE0</color>
+    <color name="vds_bubble_out">#EEFFDE</color>
+    <color name="vds_bubble_in">#FFFFFF</color>
+    <color name="vds_danger">#E53935</color>
+    <color name="vds_unread">#3390EC</color>
+    <color name="vds_online">#34C759</color>
+    <color name="vds_hint">#A2ACB4</color>
+</resources>
