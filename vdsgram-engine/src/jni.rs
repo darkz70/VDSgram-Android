@@ -13,7 +13,7 @@ use jni::objects::{GlobalRef, JClass, JObject, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
 
-use crate::engine::{parse_config, Engine, JavaCallbacks};
+use crate::engine::{Engine, JavaCallbacks};
 use vdsgram_telegram::Settings;
 
 fn global(env: &mut JNIEnv, object: &JObject) -> Option<GlobalRef> {
@@ -27,18 +27,27 @@ fn engine(handle: jlong) -> Option<&'static Arc<Engine>> {
     Some(unsafe { &*(handle as *const Arc<Engine>) })
 }
 
-/// Opens a session; return 0 when the configuration or the callbacks are unusable.
+/// Opens a session of the signed-in account. The client has already stored
+/// the user identifier, so the session lives in that account's own directory
+/// and the credentials come from the APK's `BuildVars`.
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeOpen(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
     mut env: JNIEnv,
     _class: JClass,
-    config: JString,
+    account: jint,
+    api_id: jint,
+    api_hash: JString,
+    data_dir: JString,
     complete: JObject,
     state: JObject,
 ) -> jlong {
-    let Ok(text) = env.get_string(&config) else { return 0 };
-    let text: String = text.into();
-    let Some((api_id, api_hash, data_dir)) = parse_config(&text) else { return 0 };
+    let Ok(hash) = env.get_string(&api_hash) else { return 0 };
+    let hash: String = hash.into();
+    let Ok(dir) = env.get_string(&data_dir) else { return 0 };
+    let dir: String = dir.into();
+    if api_id <= 0 || dir.is_empty() {
+        return 0;
+    }
     let Ok(vm) = env.get_java_vm() else { return 0 };
     let (Some(complete), Some(state)) = (global(&mut env, &complete), global(&mut env, &state)) else {
         return 0;
@@ -46,8 +55,8 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeOpen(
     let callbacks = Arc::new(JavaCallbacks { vm, complete, state });
     let settings = Settings {
         api_id,
-        api_hash,
-        session_path: std::path::Path::new(&data_dir).join("vdsgram-engine.session"),
+        api_hash: hash,
+        session_path: std::path::Path::new(&dir).join(format!("vdsgram-engine{account}.session")),
     };
     match Engine::start(settings, callbacks) {
         Ok(engine) => Arc::into_raw(Arc::new(engine)) as jlong,
@@ -111,6 +120,16 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeClose(
     if let Ok(engine) = Arc::try_unwrap(boxed) {
         engine.close();
     }
+}
+
+/// Whether the APK was built with the engine. The library is only packaged in
+/// such APKs, so a present library means an opt-in build.
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativePreferred(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    1
 }
 
 /// The engine version, for the host's about screen and for bug reports.

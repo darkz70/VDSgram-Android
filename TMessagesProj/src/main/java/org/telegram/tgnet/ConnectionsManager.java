@@ -131,6 +131,8 @@ public class ConnectionsManager extends BaseController {
     private boolean isUpdating;
     private int connectionState;
     private AtomicInteger lastRequestToken = new AtomicInteger(1);
+    /** True when the Rust grammers engine carries the traffic of this account. */
+    private boolean rustEngine;
     private int appResumeCount;
 
     private static AsyncTask currentTask;
@@ -273,6 +275,28 @@ public class ConnectionsManager extends BaseController {
         if (getUserConfig().getCurrentUser() != null) {
             userPremium = getUserConfig().getCurrentUser().premium;
         }
+        rustEngine = VdsgramEngine.preferred() && UserConfig.getInstance(currentAccount).isClientActivated();
+        if (rustEngine) {
+            VdsgramEngine.open(currentAccount, BuildVars.APP_ID, BuildVars.APP_HASH, configPath,
+                (token, errorCode, body, errorText) -> {
+                    if (body == null) {
+                        onRequestComplete(currentAccount, token, 0, errorCode, errorText, 0,
+                                System.currentTimeMillis(), 0, 0);
+                        return;
+                    }
+                    // The engine answers with the serialized TL object; the
+                    // client parses it exactly as a network answer.
+                    NativeByteBuffer buffer = new NativeByteBuffer(body.length);
+                    buffer.writeBytes(body);
+                    buffer.position(0);
+                    onRequestComplete(currentAccount, token, buffer.address, 0, null, 0,
+                            System.currentTimeMillis(), 0, 0);
+                }, state -> AndroidUtilities.runOnUIThread(() -> {
+                    connectionState = state;
+                    AccountInstance.getInstance(currentAccount).getNotificationCenter()
+                            .postNotificationName(NotificationCenter.didUpdateConnectionState);
+                }));
+        }
         init(SharedConfig.buildVersion(), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
     }
 
@@ -301,6 +325,9 @@ public class ConnectionsManager extends BaseController {
     }
 
     public long getCurrentTimeMillis() {
+        if (rustEngine) {
+            return System.currentTimeMillis() + ((long) native_getTimeDifference(currentAccount)) * 1000;
+        }
         return native_getCurrentTimeMillis(currentAccount);
     }
 
@@ -420,9 +447,66 @@ public class ConnectionsManager extends BaseController {
         return requestToken;
     }
 
+    /**
+     * Sends one request through the Rust engine.
+     *
+     * <p>The engine answers with the serialized TL object on its own thread;
+     * the answer is handed to the same callback path as a network answer, so
+     * the client's parsing, storage and error handling stay unchanged.
+     */
+    private void sendViaEngine(TLObject object, RequestDelegate onComplete,
+                               RequestDelegateTimestamp onCompleteTimestamp,
+                               QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket,
+                               int requestToken) {
+        final EngineSerializer serialized = new EngineSerializer(object.getObjectSize());
+        object.serializeToStream(serialized);
+        object.freeResources();
+        listen(requestToken, (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
+            TLObject resp = null;
+            TLRPC.TL_error error = null;
+            if (response != 0) {
+                NativeByteBuffer buff = NativeByteBuffer.wrap(response);
+                buff.reused = true;
+                int magic = buff.readInt32(true);
+                try {
+                    resp = object.deserializeResponse(buff, magic, true);
+                } catch (Exception ignored) {
+                }
+            } else if (errorText != null) {
+                error = new TLRPC.TL_error();
+                error.code = errorCode;
+                error.text = errorText;
+            }
+            final TLObject finalResponse = resp;
+            final TLRPC.TL_error finalError = error;
+            Utilities.stageQueue.postRunnable(() -> {
+                if (onComplete != null) {
+                    onComplete.run(finalResponse, finalError);
+                } else if (onCompleteTimestamp != null) {
+                    onCompleteTimestamp.run(finalResponse, finalError, timestamp);
+                } else if (finalResponse instanceof TLRPC.Updates) {
+                    KeepAliveJob.finishJob();
+                    AccountInstance.getInstance(currentAccount).getMessagesController()
+                            .processUpdates((TLRPC.Updates) finalResponse, false);
+                }
+                if (finalResponse != null) {
+                    finalResponse.freeResources();
+                }
+            });
+        }, onQuickAck, onWriteToSocket);
+        if (!VdsgramEngine.submit(requestToken, serialized.toByteArray())) {
+            onRequestComplete(currentAccount, requestToken, 0, -2000, "Rust engine is not running",
+                    0, System.currentTimeMillis(), 0, 0);
+        }
+    }
+
     private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("send request " + object + " with token = " + requestToken);
+        }
+        if (rustEngine) {
+            sendViaEngine(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, requestToken);
+            return;
         }
         try {
             NativeByteBuffer buffer = new NativeByteBuffer(object.getObjectSize());
