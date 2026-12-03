@@ -1,27 +1,45 @@
 name: Android SDK for the stock Telegram client
 description: >
   Installs the SDK pieces the stock client needs and prepares the working
-  copy for its native build. All paths are
-  submodule checkouts; the prebuilt static libraries they produce at the
-  repository's own `jni/prebuild/lib` directory are kept as they are. The
-  Android NDK that the official image ships is reused, so no new dependency
-  is introduced.
+  copy for its native build. The Android NDK that the official image ships is
+  reused, so no new dependency is introduced.
 
 runs:
   using: composite
   steps:
+    - name: Show the Android environment
+      shell: bash
+      run: |
+        echo "ANDROID_HOME=${ANDROID_HOME:-}"
+        echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+        echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+        echo "ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-}"
+        ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" 2>/dev/null || true
+
     - name: Install the SDK packages
       shell: bash
       run: |
-        sdkmanager --install \\
-          "platforms;android-36" \\
-          "build-tools;36.0.0" \\
-          "cmake;3.22.1" >/dev/null
-        echo "ANDROID_CMAKE=$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_ENV"
-        echo "ANDROID_TOOLS=$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_ENV"
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+        manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+        if [ ! -x "$manager" ]; then
+          manager="$(find "$sdk" -path '*/cmdline-tools/*/bin/sdkmanager' -type f 2>/dev/null | head -1)"
+        fi
+        if [ -z "$manager" ] || [ ! -x "$manager" ]; then
+          echo "::error::sdkmanager was not found under $sdk"
+          exit 1
+        fi
+        "$manager" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" 2>&1 | grep -v '^$' || {
+          echo "::error::Installing the Android SDK packages failed"
+          exit 1
+        }
+        echo "ANDROID_CMAKE=$sdk/cmake/3.22.1/bin" >> "$GITHUB_ENV"
+        echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
 
     - name: Check out the submodules
       shell: bash
-      # `--depth=1` keeps the clone small; the client only needs the sources
-      # at the recorded commits.
-      run: git submodule update --init --depth=1 --recursive
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        if ! git submodule update --init --depth=1 --recursive 2>&1 | tail -40; then
+          echo "::error::Checking out the submodules failed; see the job log"
+          exit 1
+        fi
