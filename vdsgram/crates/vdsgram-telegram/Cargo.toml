@@ -8,6 +8,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+vdsgram-ui = { path = "../vdsgram-ui" }
 grammers-client = { version = "=0.10.0", default-features = false }
 grammers-session = { version = "=0.10.0", default-features = false, features = ["sqlite-storage"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time", "sync"] }

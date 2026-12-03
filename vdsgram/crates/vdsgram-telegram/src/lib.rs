@@ -18,6 +18,7 @@ pub use grammers_session::types::{PeerId, PeerKind, PeerRef};
 pub use grammers_client::{message::Message, peer::{Dialog, Peer}};
 use tokio::task::JoinHandle;
 
+pub mod ui;
 mod messages;
 mod updates;
 pub use updates::StreamEvent;
