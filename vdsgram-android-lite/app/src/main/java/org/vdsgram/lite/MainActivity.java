@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The whole activity: Telegram's header, then the Rust screen. */
-    private View buildRoot(JSONObject view, boolean enteringChat) {
+    private View buildRoot(JSONObject view, boolean enteringChat) throws Exception {
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(colorBackground);
         LinearLayout page = new LinearLayout(this);
