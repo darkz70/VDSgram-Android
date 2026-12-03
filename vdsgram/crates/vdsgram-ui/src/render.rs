@@ -477,6 +477,7 @@ fn layout(node: &Node, avail: usize, options: &TextOptions) -> Block {
         }
         Node::Input { style, value, placeholder, .. } => {
             let (text, prefix) = if value.is_empty() {
+                // A labelled field has no placeholder; the caret stays visible.
                 (format!("{}▏", placeholder), dim(options))
             } else {
                 (format!("{}▏", value.replace('\n', " ")), node_ansi(style, options))

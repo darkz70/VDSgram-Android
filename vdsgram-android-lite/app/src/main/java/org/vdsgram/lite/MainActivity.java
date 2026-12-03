@@ -431,15 +431,17 @@ public final class MainActivity extends Activity {
                 if (child == null) continue;
                 View view = render(child, depth + 1);
                 LinearLayout.LayoutParams params;
+                String childType = child.optString("type");
+                boolean fills = "list".equals(childType) || (depth == 0 && i == 1);
                 if (type.equals("row")) {
                     JSONObject childStyle = child.optJSONObject("style");
                     String width = childStyle == null ? "auto" : childStyle.optString("width", "auto");
                     boolean flex = width.startsWith("flex:");
                     params = new LinearLayout.LayoutParams(flex ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT, flex ? 1 : 0);
-                } else if (type.equals("column") && (hasList(child) || (depth == 0 && i == 1))) {
-                    // Give the conversation/list area the remaining height so
-                    // headers and the composer remain visible on small screens.
+                } else if (fills) {
+                    // Only the conversation/list area takes the remaining height,
+                    // so headers, hints and the composer stay their natural size.
                     params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
                 } else {
                     params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -498,7 +500,9 @@ public final class MainActivity extends Activity {
             boolean filled = style != null && style.optString("background", "null") != "null"
                     && !"null".equals(style.optString("background", "null"));
             if (filled) {
-                button.setPadding(dp(20), dp(10), dp(20), dp(10));
+                // Filled actions span the screen, as Telegram's "Next" does.
+                button.setPadding(dp(16), dp(14), dp(16), dp(14));
+                if ("send_message".equals(action == null ? "" : action.optString("type"))) button.setMinHeight(dp(42));
             } else {
                 button.setTextSize(14);
                 button.setMinHeight(0);
@@ -556,7 +560,11 @@ public final class MainActivity extends Activity {
         else if (type.equals("divider")) {
             text.setMinHeight(dp(1));
             text.setBackgroundColor(Color.rgb(229, 231, 235));
-        } else if (type.equals("spacer")) text.setMinHeight(dp(node.optInt("size", 8)));
+        } else if (type.equals("spacer")) {
+            int size = dp((int) Math.round(node.optDouble("size", 0)));
+            text.setHeight(size > 0 ? size : 0);
+            text.setMinHeight(size > 0 ? size : 0);
+        }
         applyStyle(text, node.optJSONObject("style"));
         return text;
     }

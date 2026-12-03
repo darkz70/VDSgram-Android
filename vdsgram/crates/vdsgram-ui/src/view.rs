@@ -38,7 +38,8 @@ fn button(state: &AppState, label: &str, action: Action, enabled: bool) -> Node 
             .background(theme.primary)
             .color(theme.on_primary)
             .bold()
-            .padding_xy(16.0, 10.0)
+            .size(16.0)
+            .padding_xy(16.0, 14.0)
             .radius(10.0)
             .align(Align::Center),
     )
@@ -67,6 +68,27 @@ fn input(state: &AppState, id: &str, value: &str, placeholder: &str, multiline: 
     Node::input(id, value, placeholder, multiline).with_style(input_style(state))
 }
 
+/// The password field of the input nested in the label column.
+fn secure_input(node: &mut Node) -> Option<&mut Node> {
+    if let Node::Column { children, .. } = node {
+        return children.iter_mut().find(|child| matches!(child, Node::Input { .. }));
+    }
+    None
+}
+
+/// A field with its caption above it, as in Telegram's sign-in and settings.
+fn labelled_input(state: &AppState, id: &str, value: &str, label: &str, multiline: bool) -> Node {
+    Node::Column {
+        style: Style::default().gap(6.0),
+        children: vec![
+            Node::text(label).with_style(
+                Style::default().color(state.theme.primary).size(13.0).padding_xy(4.0, 0.0),
+            ),
+            input(state, id, value, "", multiline),
+        ],
+    }
+}
+
 fn avatar(title: &str, online: Option<bool>) -> Node {
     Node::Avatar {
         style: Style::default().width(Size::Px(40.0)).height(Size::Px(40.0)),
@@ -85,21 +107,21 @@ fn auth_view(state: &AppState) -> Node {
         AuthStep::Phone => (
             "Your phone number".to_string(),
             "VDSgram will send a login code to this number.".to_string(),
-            vec![input(state, "phone", &state.phone, "+1 234 567 89 00", false)],
+            vec![labelled_input(state, "phone", &state.phone, "Phone number", false)],
             vec![button(state, "Next", Action::SubmitPhone, !state.busy)],
         ),
         AuthStep::Code { .. } => (
             "Enter the code".to_string(),
             format!("We sent a code to {}.", state.phone),
-            vec![input(state, "code", &state.code, "12345", false)],
+            vec![labelled_input(state, "code", &state.code, "Code", false)],
             vec![
                 button(state, "Sign in", Action::SubmitCode, !state.busy),
                 text_button(state, "Change the number", Action::Back),
             ],
         ),
         AuthStep::Password { hint } => {
-            let mut field = input(state, "password", &state.password, "Password", false);
-            if let Node::Input { secure, .. } = &mut field { *secure = true; }
+            let mut field = labelled_input(state, "password", &state.password, "Password", false);
+            if let Some(Node::Input { secure, .. }) = secure_input(&mut field) { *secure = true; }
             (
                 "Two-step verification".to_string(),
                 hint.as_ref().map(|hint| format!("Password hint: {}", hint)).unwrap_or_else(|| "Enter your password.".to_string()),
@@ -111,8 +133,8 @@ fn auth_view(state: &AppState) -> Node {
             "Create an account".to_string(),
             format!("{} has no account yet.", state.phone),
             vec![
-                input(state, "first_name", &state.first_name, "First name", false),
-                input(state, "last_name", &state.last_name, "Last name", false),
+                labelled_input(state, "first_name", &state.first_name, "First name", false),
+                labelled_input(state, "last_name", &state.last_name, "Last name", false),
             ],
             vec![button(state, "Create", Action::SubmitName, !state.busy)],
         ),
@@ -123,19 +145,22 @@ fn auth_view(state: &AppState) -> Node {
             Vec::new(),
         ),
     };
+    // Telegram puts the sign-in form at the top of the screen, not in the
+    // middle: a large title, a quiet hint, the fields and full-width buttons.
     let mut children = vec![
-        text(state, title)
-            .with_style(Style::default().color(state.theme.text).bold().size(26.0).align(Align::Center)),
-        secondary(state, hint).with_style(
-            Style::default().color(state.theme.text_secondary).size(14.0).align(Align::Center),
+        text(state, title).with_style(
+            Style::default().color(state.theme.text).bold().size(26.0).padding_xy(2.0, 0.0),
         ),
-        Node::spacer(20.0),
+        secondary(state, hint).with_style(
+            Style::default().color(state.theme.text_secondary).size(14.0).padding_xy(4.0, 0.0).max_lines(3),
+        ),
+        Node::spacer(22.0),
     ];
     children.extend(fields);
-    children.push(Node::spacer(16.0));
+    children.push(Node::spacer(18.0));
     children.extend(actions);
     Node::Column {
-        style: Style::default().flex(1.0).padding(24.0).gap(8.0).justify(Justify::Center),
+        style: Style::default().flex(1.0).padding_xy(20.0, 24.0).gap(10.0),
         children,
     }
 }

@@ -933,7 +933,8 @@ fn the_auth_screen_asks_for_a_phone_number() {
     let text = render_text(&view(&state), &plain(60));
     assert!(text.contains("Your phone number"));
     assert!(text.contains("Connecting…"));
-    assert!(text.contains("+1 234 567 89 00▏"));
+    assert!(text.contains("Phone number"));
+    assert!(text.contains("▏"));
     assert!(text.contains("[Next]"));
 
     state.apply(Event::CodeSent { phone_code_hash: "hash".into() });
