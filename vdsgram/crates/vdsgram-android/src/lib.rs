@@ -29,5 +29,8 @@ pub use config::Config;
 pub use runtime::{Runtime, Shared};
 pub use session::{Job, Session};
 
+/// The client the bridge is built on, for hosts that need its types.
+pub use vdsgram_client;
+
 #[cfg(test)]
 mod tests;

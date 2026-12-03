@@ -18,6 +18,7 @@ builds with a plain Rust toolchain and nothing else.
 | `vdsgram-ui` | the interface: state, view tree, JSON protocol, text renderer |
 | `vdsgram-preview` | an HTML preview of the interface with demo data |
 | `vdsgram-android` | the JNI bridge of the Android app |
+| `vdsgram-cli` | the terminal client, built on `vdsgram-ui` and `vdsgram-android` |
 
 ## Building and testing
 
@@ -52,6 +53,32 @@ The other two commands print one screen and exit:
 cargo run -p vdsgram-preview -- html --screen chat --dark > chat.html
 cargo run -p vdsgram-preview -- text --screen chats --width 80
 ```
+
+## The terminal client
+
+`vdsgram-cli` is the same interface in a terminal: the state and the text renderer of
+`vdsgram-ui`, the runtime and the client of `vdsgram-android`. It needs `api_id` and `api_hash`
+from <https://my.telegram.org>.
+
+```sh
+cd vdsgram
+cargo build --release -p vdsgram-cli   # or: cargo install --path crates/vdsgram-cli
+
+export VDSGRAM_API_ID=12345
+export VDSGRAM_API_HASH=0123456789abcdef0123456789abcdef
+
+vdsgram auth                    # phone number, code, and a name for a new account
+vdsgram chats                   # the chat list
+vdsgram history u123            # the messages of a chat
+vdsgram send u123 hello there   # send a message
+vdsgram read u123               # mark a chat as read
+vdsgram                         # an interactive session; `help` lists its commands
+```
+
+Peers are written as `u123` (a user), `c123` (a basic group) or `ch123` (a channel). The auth keys
+are kept in `~/.vdsgram` (`--data-dir` moves them), so signing in happens once. `vdsgram help`
+lists every option; `COLUMNS` sets the width of the screen, and colours are used when the output
+is a terminal (`--color` and `--no-color` override that).
 
 ## The Android app
 

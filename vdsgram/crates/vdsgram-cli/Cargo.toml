@@ -1,0 +1,19 @@
+[package]
+name = "vdsgram-cli"
+description = "VDSgram for the terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "vdsgram"
+path = "src/main.rs"
+
+[dependencies]
+vdsgram-ui = { path = "../vdsgram-ui" }
+# The runtime and the backend live in the bridge; the terminal client drives
+# them through its library.
+vdsgram-android = { path = "../vdsgram-android" }

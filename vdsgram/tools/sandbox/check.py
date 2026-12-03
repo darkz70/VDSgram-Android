@@ -38,7 +38,7 @@ CRATES = {
     'vdsgram-client': ('crates/vdsgram-client', ['vdsgram-crypto', 'vdsgram-tl', 'vdsgram-mtproto', 'vdsgram-api']),
     'vdsgram-ui': ('crates/vdsgram-ui', []),
     'vdsgram-android': ('crates/vdsgram-android', ['vdsgram-crypto', 'vdsgram-tl', 'vdsgram-mtproto', 'vdsgram-api', 'vdsgram-client', 'vdsgram-ui']),
-    'vdsgram-cli': ('crates/vdsgram-cli', ['vdsgram-crypto', 'vdsgram-tl', 'vdsgram-mtproto', 'vdsgram-client', 'vdsgram-ui']),
+    'vdsgram-cli': ('crates/vdsgram-cli', ['vdsgram-crypto', 'vdsgram-tl', 'vdsgram-mtproto', 'vdsgram-api', 'vdsgram-client', 'vdsgram-ui', 'vdsgram-android']),
     'vdsgram-preview': ('crates/vdsgram-preview', ['vdsgram-ui']),
 }
 
