@@ -4,6 +4,14 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableStringBuilder;
+import android.text.style.StyleSpan;
+import android.text.style.UnderlineSpan;
+import android.text.style.StrikethroughSpan;
+import android.view.Gravity;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -29,6 +37,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(244, 244, 245));
+        getWindow().setNavigationBarColor(Color.rgb(244, 244, 245));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         startSession();
     }
 
@@ -122,7 +133,25 @@ public final class MainActivity extends Activity {
         if (handle != session || generation != expectedGeneration || isFinishing()) return;
         String json = VdsgramNative.nativeView(session);
         if (json == null) return;
-        try { setContentView(render(new JSONObject(json))); }
+        try {
+            View focused = getCurrentFocus();
+            String focusedId = focused instanceof EditText && focused.getTag() instanceof String ? (String) focused.getTag() : null;
+            String focusedValue = focusedId == null ? null : ((EditText) focused).getText().toString();
+            int cursor = focusedId == null ? 0 : ((EditText) focused).getSelectionStart();
+            View root = render(new JSONObject(json), 0);
+            setContentView(root);
+            if (focusedId != null) {
+                View replacement = root.findViewWithTag(focusedId);
+                if (replacement instanceof EditText) {
+                    EditText input = (EditText) replacement;
+                    // Keep characters already typed while an asynchronous
+                    // network event was being rendered.
+                    if (!input.getText().toString().equals(focusedValue)) input.setText(focusedValue);
+                    input.requestFocus();
+                    input.setSelection(Math.max(0, Math.min(cursor, input.length())));
+                }
+            }
+        }
         catch (Exception e) { Toast.makeText(this, "Cannot render this screen", Toast.LENGTH_SHORT).show(); }
     }
 
@@ -133,16 +162,22 @@ public final class MainActivity extends Activity {
         VdsgramNative.nativeAction(session, action.toString());
     }
 
-    private View render(JSONObject node) throws Exception {
+    private View render(JSONObject node, int depth) throws Exception {
         String type = node.optString("type");
         if (type.equals("column") || type.equals("row") || type.equals("list")) {
             LinearLayout layout = new LinearLayout(this);
             layout.setOrientation(type.equals("row") ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            applyStyle(layout, node.optJSONObject("style"));
+            JSONObject layoutStyle = node.optJSONObject("style");
+            if (layoutStyle != null) {
+                if ("center".equals(layoutStyle.optString("justify"))) layout.setGravity(Gravity.CENTER_VERTICAL);
+                if (type.equals("row") && "center".equals(layoutStyle.optString("align"))) layout.setGravity(Gravity.CENTER_VERTICAL);
+            }
             JSONArray children = node.optJSONArray("children");
             if (children != null) for (int i = 0; i < children.length(); i++) {
                 JSONObject child = children.optJSONObject(i);
                 if (child == null) continue;
-                View view = render(child);
+                View view = render(child, depth + 1);
                 LinearLayout.LayoutParams params;
                 if (type.equals("row")) {
                     JSONObject childStyle = child.optJSONObject("style");
@@ -150,12 +185,17 @@ public final class MainActivity extends Activity {
                     boolean flex = width.startsWith("flex:");
                     params = new LinearLayout.LayoutParams(flex ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT, flex ? 1 : 0);
-                } else if (type.equals("column") && hasList(child)) {
+                } else if (type.equals("column") && (hasList(child) || (depth == 0 && i == 1))) {
                     // Give the conversation/list area the remaining height so
                     // headers and the composer remain visible on small screens.
                     params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
                 } else {
                     params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                }
+                JSONObject childStyle = child.optJSONObject("style");
+                if (childStyle != null) {
+                    JSONObject margin = childStyle.optJSONObject("margin");
+                    if (margin != null) params.setMargins(dp(margin.optInt("left")), dp(margin.optInt("top")), dp(margin.optInt("right")), dp(margin.optInt("bottom")));
                 }
                 layout.addView(view, params);
             }
@@ -169,10 +209,14 @@ public final class MainActivity extends Activity {
         if (type.equals("input")) {
             EditText input = new EditText(this);
             String id = node.optString("id");
+            input.setTag(id);
             input.setSingleLine(!node.optBoolean("multiline"));
             if (node.optBoolean("secure")) input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             input.setHint(node.optString("placeholder"));
             input.setText(node.optString("value"));
+            input.setTextSize(16);
+            input.setHintTextColor(Color.rgb(140, 147, 158));
+            applyStyle(input, node.optJSONObject("style"));
             input.addTextChangedListener(new TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -184,38 +228,116 @@ public final class MainActivity extends Activity {
             return input;
         }
         if (type.equals("button")) {
-            Button button = new Button(this);
+            TextView button = new TextView(this);
             button.setText(node.optString("label"));
+            button.setGravity(Gravity.CENTER);
+            button.setTextSize(15);
+            button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            button.setMinHeight(dp(46));
             JSONObject action = node.optJSONObject("action");
-            // Input changes do not reconstruct the screen, so the initially
-            // disabled composer button must remain tappable; Rust rejects an
-            // empty draft and is the authority for whether sending is valid.
             boolean composer = action != null && "send_message".equals(action.optString("type"));
             button.setEnabled(composer || node.optBoolean("enabled", true));
+            button.setAlpha(button.isEnabled() ? 1f : 0.5f);
+            applyStyle(button, node.optJSONObject("style"));
             button.setOnClickListener(v -> send(action, false));
             return button;
         }
         if (type.equals("tap")) {
-            View child = render(node.getJSONObject("child"));
+            View child = render(node.getJSONObject("child"), depth + 1);
             JSONObject action = node.optJSONObject("action");
             child.setOnClickListener(v -> send(action, false));
             return child;
         }
         TextView text = new TextView(this);
+        text.setTextColor(Color.rgb(17, 24, 39));
+        text.setTextSize(15);
         if (type.equals("text")) {
-            StringBuilder content = new StringBuilder();
+            SpannableStringBuilder content = new SpannableStringBuilder();
             JSONArray spans = node.optJSONArray("spans");
             if (spans != null) for (int i = 0; i < spans.length(); i++) {
                 JSONObject span = spans.optJSONObject(i);
-                if (span != null) content.append(span.optString("text"));
+                if (span == null) continue;
+                String value = span.optString("text");
+                // This host does not yet have a spoiler-reveal action. Never
+                // show hidden text as if it were ordinary content.
+                if (span.optBoolean("spoiler")) value = "••••";
+                int start = content.length();
+                content.append(value);
+                int end = content.length();
+                if (start == end) continue;
+                int flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+                if (span.optBoolean("bold")) content.setSpan(new StyleSpan(Typeface.BOLD), start, end, flags);
+                if (span.optBoolean("italic")) content.setSpan(new StyleSpan(Typeface.ITALIC), start, end, flags);
+                if (span.optBoolean("underline")) content.setSpan(new UnderlineSpan(), start, end, flags);
+                if (span.optBoolean("strike")) content.setSpan(new StrikethroughSpan(), start, end, flags);
             }
-            text.setText(content.toString());
-        } else if (type.equals("avatar")) text.setText(node.optString("title"));
-        else if (type.equals("badge")) text.setText(node.optString("text"));
-        else if (type.equals("image")) text.setText(node.optString("label", "Image"));
-        else if (type.equals("divider")) text.setText("────────");
-        text.setPadding(dp(4), dp(4), dp(4), dp(4));
+            text.setText(content);
+        } else if (type.equals("avatar")) {
+            String title = node.optString("title").trim();
+            String initial = title.isEmpty() ? "?" : title.substring(0, title.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.getDefault());
+            text.setText(initial);
+            text.setGravity(Gravity.CENTER);
+            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            text.setTextColor(Color.WHITE);
+            text.setTextSize(18);
+            text.setBackground(rounded(parseColor(node.optString("color"), Color.rgb(47, 128, 237)), 48));
+            text.setMinWidth(dp(48));
+            text.setMinHeight(dp(48));
+        } else if (type.equals("badge")) {
+            text.setText(node.optString("text"));
+            text.setGravity(Gravity.CENTER);
+        } else if (type.equals("image")) text.setText(node.optString("label", "Image"));
+        else if (type.equals("divider")) {
+            text.setMinHeight(dp(1));
+            text.setBackgroundColor(Color.rgb(229, 231, 235));
+        } else if (type.equals("spacer")) text.setMinHeight(dp(node.optInt("size", 8)));
+        applyStyle(text, node.optJSONObject("style"));
         return text;
+    }
+
+    private int parseColor(String hex, int fallback) {
+        try {
+            // Rust emits #RRGGBBAA; Android's parser expects #AARRGGBB.
+            if (hex.length() == 9 && hex.charAt(0) == '#') hex = "#" + hex.substring(7, 9) + hex.substring(1, 7);
+            return Color.parseColor(hex);
+        } catch (Exception ignored) { return fallback; }
+    }
+
+    private GradientDrawable rounded(int color, float radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp((int) radius));
+        return shape;
+    }
+
+    private void applyStyle(View view, JSONObject style) {
+        if (style == null) return;
+        String background = style.optString("background", "");
+        if (!background.isEmpty() && !"null".equals(background)) {
+            view.setBackground(rounded(parseColor(background, Color.TRANSPARENT), (float) style.optDouble("radius", 0)));
+        }
+        JSONObject padding = style.optJSONObject("padding");
+        if (padding != null) {
+            int left = dp(padding.optInt("left"));
+            int top = dp(padding.optInt("top"));
+            int right = dp(padding.optInt("right"));
+            int bottom = dp(padding.optInt("bottom"));
+            // Use a usable minimum touch target even when Rust omitted padding.
+            if (view instanceof EditText && left + top + right + bottom == 0) {
+                left = right = dp(12); top = bottom = dp(10);
+            }
+            view.setPadding(left, top, right, bottom);
+        }
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            String foreground = style.optString("foreground", "");
+            if (!foreground.isEmpty() && !"null".equals(foreground)) text.setTextColor(parseColor(foreground, Color.BLACK));
+            double fontSize = style.optDouble("font_size", 0);
+            if (fontSize > 0) text.setTextSize((float) fontSize);
+            if ("bold".equals(style.optString("weight"))) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            int maxLines = style.optInt("max_lines", 0);
+            if (maxLines > 0) { text.setMaxLines(maxLines); text.setEllipsize(android.text.TextUtils.TruncateAt.END); }
+        }
     }
 
     private boolean hasList(JSONObject node) {
