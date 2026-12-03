@@ -3,6 +3,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'org.vdsgram.lite'
     compileSdk 35
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/vdsgram-assets')
     defaultConfig {
         applicationId 'org.vdsgram.lite'
         minSdk 24

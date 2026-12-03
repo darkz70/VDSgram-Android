@@ -13,12 +13,20 @@ successful run → Artifacts**, download it and unzip the APK. It supports only
 between CI runs, so updates may require uninstalling the old debug app; that
 will erase its private session data. This is not a release build.
 
-The host prompts for the user's own Telegram API application ID and hash on
-launch. They are not taken from GitHub secrets or embedded in the APK, and the
-configuration screen does not persist them. The Telegram session is stored in
-app-private storage; Android backup and screenshots are disabled. Do not share
-login codes, 2FA passwords, API credentials, or session files. Use a separate
-test account: unofficial clients can be restricted by Telegram.
+The APK reads the application's Telegram API ID and hash from configuration
+embedded at build time, and opens directly to the phone sign-in screen. GitHub
+Actions obtains these values from `TG_API_ID` and `TG_API_HASH`; they are not
+committed to this repository. **Anyone with the APK can extract them:** GitHub
+Secrets protects the build inputs, not the distributed application. Do not
+put personal passwords, login codes or session keys in these fields. Pull
+request builds use inert placeholders and cannot sign in. Local builders must
+provide `app/build/generated/vdsgram-assets/telegram-app.json` with keys
+`api_id` (integer) and `api_hash` (string) before invoking Gradle.
+
+The Telegram session is stored in app-private storage; Android backup and
+screenshots are disabled. Do not share login codes, 2FA passwords, or session
+files. Use a separate test account: unofficial clients can be restricted by
+Telegram.
 
 The Android renderer is intentionally minimal and not fully implemented; media,
 broadcast channels and many Telegram features are unavailable. It has not been

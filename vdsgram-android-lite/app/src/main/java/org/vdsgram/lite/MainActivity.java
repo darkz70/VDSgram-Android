@@ -31,47 +31,50 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
                 android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        showConfiguration();
+        startSession();
     }
 
-    private void showConfiguration() {
+    private void startSession() {
+        try {
+            // Application API credentials are packaged at build time, like
+            // other Telegram clients; they are not end-user login details.
+            byte[] bytes;
+            try (java.io.InputStream in = getAssets().open("telegram-app.json");
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int length;
+                while ((length = in.read(buffer)) != -1) {
+                    if (out.size() + length > 4096) throw new IllegalStateException("Invalid application configuration");
+                    out.write(buffer, 0, length);
+                }
+                bytes = out.toByteArray();
+            }
+            JSONObject config = new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            if (config.optInt("api_id") <= 0 || config.optString("api_hash").isEmpty())
+                throw new IllegalStateException("Missing application API configuration");
+            config.put("backend", "grammers");
+            config.put("data_dir", getFilesDir().getAbsolutePath());
+            long opened = VdsgramNative.nativeOpen(config.toString());
+            if (opened == 0) throw new IllegalStateException("The session is still closing or could not be opened");
+            handle = opened;
+            startPolling(opened);
+        } catch (Exception error) {
+            showStartupError();
+        }
+    }
+
+    private void showStartupError() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         box.setPadding(pad, pad, pad, pad);
-        TextView notice = new TextView(this);
-        notice.setText("Experimental VDSgram client using the Telegram API. Not affiliated with Telegram. Use a separate test account; this build is incomplete and unofficial. Enter your own application credentials. They are not saved by this screen.");
-        box.addView(notice);
-        EditText apiId = new EditText(this);
-        apiId.setHint("Telegram API ID");
-        apiId.setInputType(InputType.TYPE_CLASS_NUMBER);
-        box.addView(apiId);
-        EditText apiHash = new EditText(this);
-        apiHash.setHint("Telegram API hash");
-        apiHash.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(apiHash);
-        Button start = new Button(this);
-        start.setText("Continue");
-        start.setOnClickListener(v -> {
-            try {
-                int id = Integer.parseInt(apiId.getText().toString().trim());
-                String hash = apiHash.getText().toString().trim();
-                if (id <= 0 || hash.isEmpty()) throw new IllegalArgumentException();
-                JSONObject config = new JSONObject();
-                config.put("api_id", id);
-                config.put("api_hash", hash);
-                config.put("backend", "grammers");
-                config.put("data_dir", getFilesDir().getAbsolutePath());
-                long opened = VdsgramNative.nativeOpen(config.toString());
-                if (opened == 0) throw new IllegalStateException("Could not open the native session (it may still be closing)");
-                apiHash.setText("");
-                handle = opened;
-                startPolling(opened);
-            } catch (Exception e) {
-                Toast.makeText(this, "Check API credentials or try again after the session closes", Toast.LENGTH_LONG).show();
-            }
-        });
-        box.addView(start);
+        TextView message = new TextView(this);
+        message.setText("Не удалось открыть VDSgram. Проверьте настройки сборки или попробуйте ещё раз.");
+        box.addView(message);
+        Button retry = new Button(this);
+        retry.setText("Повторить");
+        retry.setOnClickListener(v -> startSession());
+        box.addView(retry);
         setContentView(box);
     }
 
@@ -102,7 +105,9 @@ public final class MainActivity extends Activity {
                                 main.post(() -> {
                                     if (handle == session && generation == currentGeneration) {
                                         stopSession();
-                                        showConfiguration();
+                                        // Let the previous worker finish revoking and
+                                        // cleaning up its session before reopening.
+                                        main.postDelayed(this::startSession, 1000);
                                     }
                                 });
                             }

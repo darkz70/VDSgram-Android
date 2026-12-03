@@ -126,6 +126,29 @@ jobs:
             ndk="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           fi
           "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded vdsgram-android-lite/app/src/main/jniLibs/arm64-v8a/libvdsgram.so
+      # These are application credentials, not user login details. They become
+      # extractable by anyone with the APK; never treat them as private once
+      # an artifact has been distributed. Pull requests use inert placeholders.
+      - name: Prepare Telegram application configuration
+        env:
+          VDSGRAM_API_ID: ${{ github.event_name != 'pull_request' && secrets.TG_API_ID || '' }}
+          VDSGRAM_API_HASH: ${{ github.event_name != 'pull_request' && secrets.TG_API_HASH || '' }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import json, os, pathlib, re, sys
+          api_id = os.environ.get('VDSGRAM_API_ID', '').strip()
+          api_hash = os.environ.get('VDSGRAM_API_HASH', '').strip()
+          if os.environ.get('CI_EVENT_NAME') == 'pull_request':
+              api_id, api_hash = '0', ''
+          elif not api_id.isascii() or not api_id.isdecimal() or not 0 < int(api_id) <= 2147483647 or not re.fullmatch(r'[0-9a-fA-F]{32}', api_hash):
+              print('::error::Telegram application secrets are missing or invalid; no APK was produced.')
+              sys.exit(1)
+          path = pathlib.Path('vdsgram-android-lite/app/build/generated/vdsgram-assets/telegram-app.json')
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps({'api_id': int(api_id), 'api_hash': api_hash}), encoding='utf-8')
+          PYCODE
       - name: Build debug APK
         working-directory: vdsgram-android-lite
         run: gradle :app:assembleDebug --stacktrace --no-daemon
