@@ -38,7 +38,7 @@ fn run(options: Options) -> Result<(), String> {
             return Ok(());
         }
         Command::Check => return check::run(&options.config),
-        Command::TgAuth | Command::TgChats | Command::TgHistory { .. } | Command::TgSend { .. } => {
+        Command::TgAuth | Command::TgChats | Command::TgWatch | Command::TgHistory { .. } | Command::TgSend { .. } => {
             return telegram::run(&options.config, &options.command);
         }
         Command::Version => {

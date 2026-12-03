@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use vdsgram_android::Config;
 use vdsgram_cli::options::Command;
-use vdsgram_telegram::{Error, LoginResult, Peer, PeerId, PeerKind, Settings, Telegram};
+use vdsgram_telegram::{Error, LoginResult, PeerId, PeerKind, Settings, StreamEvent, Telegram};
+use grammers_client::{tl, update::Update};
 use vdsgram_ui::{PeerId as UiPeerId, PeerKind as UiPeerKind};
 
 fn peer_id(peer: UiPeerId) -> Result<PeerId, String> {
@@ -38,6 +39,29 @@ async fn request<T>(timeout: Duration, future: impl Future<Output = Result<T, Er
     tokio::time::timeout(timeout, future).await
         .map_err(|_| "Telegram request timed out; its result may be unknown".to_string())?
         .map_err(|e| e.to_string())
+}
+
+
+fn format_update(update: Update) -> Option<String> {
+    match update {
+        Update::NewMessage(message) => format_message("new", message.into_inner()),
+        Update::MessageEdited(message) => format_message("edited", message.into_inner()),
+        Update::MessageDeleted(deletion) if deletion.channel_id().is_none() => {
+            Some(format!("deleted message IDs: {}", deletion.messages().iter().map(i32::to_string).collect::<Vec<_>>().join(", ")))
+        }
+        _ => None,
+    }
+}
+
+fn format_message(kind: &str, message: grammers_client::message::Message) -> Option<String> {
+    // Empty messages have no reliable peer. Avoid exposing channel posts until
+    // channel support, including sponsored messages, is implemented.
+    if matches!(&message.raw, tl::enums::Message::Empty(_)) { return None; }
+    let peer = message.peer_id();
+    if peer.kind() == PeerKind::Channel { return None; }
+    let sender = message.sender().and_then(|p| p.name()).unwrap_or(if message.outgoing() { "You" } else { "Unknown" });
+    let text = if message.text().is_empty() && message.media().is_some() { "[media]" } else { message.text() };
+    Some(format!("{} {} #{} {}: {}", kind, display_peer(peer), message.id(), safe(sender), safe(text)))
 }
 
 fn prompt(label: &str) -> Result<String, String> {
@@ -110,11 +134,33 @@ pub fn run(config: &Config, command: &Command) -> Result<(), String> {
         match command {
             Command::TgChats => {
                 let dialogs = request(timeout, telegram.dialogs(100)).await?;
-                // Broadcast channels are not displayed until sponsored-message
-                // support is implemented. Megagroups remain group dialogs.
+                // Both broadcast channels and channel-backed supergroups are
+                // hidden until the CLI supports their histories.
                 for dialog in dialogs {
-                    if matches!(&dialog.peer, Peer::Channel(_)) { continue; }
+                    if dialog.peer_id().kind() == PeerKind::Channel { continue; }
                     println!("{}\t{}", display_peer(dialog.peer_id()), safe(dialog.peer.name().unwrap_or("Unknown")));
+                }
+            }
+            Command::TgWatch => {
+                // Load peers first so grammers can resolve update gaps. This
+                // is not a durable history or a complete offline catch-up.
+                request(timeout, telegram.dialogs(100)).await?;
+                request(timeout, telegram.start_updates()).await?;
+                eprintln!("Watching live messages (private chats and basic groups); press Ctrl-C to stop.");
+                loop {
+                    match telegram.next_update().await.map_err(|e| e.to_string())? {
+                        Some(StreamEvent::ResyncRequired) => {
+                            eprintln!("View may be stale. Reload chats and history; missed messages are not replayed here.");
+                        }
+                        Some(StreamEvent::Disconnected(error)) => return Err(format!("Update stream stopped: {}", safe(&error))),
+                        None => return Err("Update stream stopped".into()),
+                        Some(StreamEvent::Update(update)) => {
+                            if let Some(line) = format_update(update) {
+                                println!("{}", line);
+                                io::stdout().flush().map_err(|e| e.to_string())?;
+                            }
+                        }
+                    }
                 }
             }
             Command::TgHistory { peer } => {

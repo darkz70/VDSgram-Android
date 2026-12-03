@@ -80,6 +80,32 @@ are kept in `~/.vdsgram` (`--data-dir` moves them), so signing in happens once. 
 lists every option; `COLUMNS` sets the width of the screen, and colours are used when the output
 is a terminal (`--color` and `--no-color` override that).
 
+### Experimental grammers CLI
+
+The `tg` commands use the new Rust Telegram backend and a **separate** SQLite
+session (`~/.vdsgram/grammers.session`, or under `--data-dir`). They do not
+reuse the legacy session or change the Android bridge. Only run one client
+using that session at a time. The session file grants account access: keep it
+private and never share it.
+
+```sh
+vdsgram check                  # connectivity only; no sign-in
+vdsgram tg auth                # interactive sign-in, including 2FA
+vdsgram tg chats               # private and basic group dialogs
+vdsgram tg history u123        # recent messages; does not mark them read
+vdsgram tg send u123 hello     # send a text message
+vdsgram tg watch               # show live messages; Ctrl-C stops it
+```
+
+The login code and 2FA password are entered without terminal echo. New Telegram
+accounts must first be registered using an official Telegram app. Test with a
+separate number: new application credentials can trigger account restrictions.
+These commands have not yet been verified against a signed-in account. Live
+updates are not a durable history; after a resync warning, reload the chat list
+and history. Broadcast channels, supergroups, media transfer, `--test`, and
+`--dc` are not supported by these commands yet. The other commands and Android
+still use the previous backend.
+
 ## The Android app
 
 `vdsgram-android` is built as `libvdsgram.so` and is loaded by `org.vdsgram.bridge.VdsgramNative`
