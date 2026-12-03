@@ -111,9 +111,10 @@ jobs:
       - name: Build the stock Telegram client
         id: build
         shell: bash
+        timeout-minutes: 280
         run: |
           chmod +x gradlew
-          out="$(./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel 2>&1)" && status=0 || status=$?
+          out="$(./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel --console=plain 2>&1)" && status=0 || status=$?
           echo "$out"
           if [ "$status" -ne 0 ]; then
             # The workflow log cannot be downloaded in this environment, so the
@@ -123,6 +124,8 @@ jobs:
             done
             echo ">>> Context after '* What went wrong:'"
             echo "$out" | sed -n "/\* What went wrong:/,/^\* Try:/p" | head -20
+            echo ">>> Last build lines"
+            echo "$out" | tail -25
             exit "$status"
           fi
       - name: Show the APK
