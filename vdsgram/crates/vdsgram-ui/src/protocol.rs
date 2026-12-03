@@ -132,6 +132,7 @@ pub fn action_to_json(action: &Action) -> Json {
         }
         Action::SubmitPhone => obj(vec![("type", js("submit_phone"))]),
         Action::SubmitCode => obj(vec![("type", js("submit_code"))]),
+        Action::SubmitPassword => obj(vec![("type", js("submit_password"))]),
         Action::SubmitName => obj(vec![("type", js("submit_name"))]),
         Action::OpenChat { peer } => {
             obj(vec![("type", js("open_chat")), ("peer", js(&peer.to_string()))])
@@ -169,6 +170,7 @@ pub fn action_from_json(json: &Json) -> Result<Action, String> {
         },
         "submit_phone" => Action::SubmitPhone,
         "submit_code" => Action::SubmitCode,
+        "submit_password" => Action::SubmitPassword,
         "submit_name" => Action::SubmitName,
         "open_chat" => Action::OpenChat { peer: peer_field(json, "peer")? },
         "back" => Action::Back,
@@ -202,6 +204,7 @@ pub fn command_to_json(command: &Command) -> Json {
             ("phone_code_hash", js(phone_code_hash)),
             ("code", js(code)),
         ]),
+        Command::CheckPassword { password } => obj(vec![("type", js("check_password")), ("password", js(password))]),
         Command::SignUp { phone, phone_code_hash, first_name, last_name } => obj(vec![
             ("type", js("sign_up")),
             ("phone", js(phone)),
@@ -482,6 +485,7 @@ pub fn event_to_json(event: &Event) -> Json {
         Event::CodeSent { phone_code_hash } => {
             obj(vec![("type", js("code_sent")), ("phone_code_hash", js(phone_code_hash))])
         }
+        Event::PasswordRequired { hint } => obj(vec![("type", js("password_required")), ("hint", opt_js(hint))]),
         Event::SignUpRequired { phone_code_hash } => {
             obj(vec![("type", js("sign_up_required")), ("phone_code_hash", js(phone_code_hash))])
         }
@@ -562,6 +566,7 @@ pub fn event_from_json(json: &Json) -> Result<Event, String> {
         "code_sent" => {
             Event::CodeSent { phone_code_hash: string_field(json, "phone_code_hash")? }
         }
+        "password_required" => Event::PasswordRequired { hint: opt_string_field(json, "hint") },
         "sign_up_required" => {
             Event::SignUpRequired { phone_code_hash: string_field(json, "phone_code_hash")? }
         }

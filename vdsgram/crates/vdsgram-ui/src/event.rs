@@ -66,6 +66,8 @@ pub enum Action {
     SubmitPhone,
     /// The login code was submitted.
     SubmitCode,
+    /// The two-step verification password was submitted.
+    SubmitPassword,
     /// The name of a new account was submitted.
     SubmitName,
     /// A chat was opened.
@@ -93,6 +95,7 @@ pub enum Action {
 pub enum Command {
     SendCode { phone: String },
     SignIn { phone: String, phone_code_hash: String, code: String },
+    CheckPassword { password: String },
     SignUp { phone: String, phone_code_hash: String, first_name: String, last_name: String },
     LogOut,
     LoadDialogs { limit: i32 },
@@ -110,6 +113,7 @@ pub enum Event {
     Connection(ConnectionState),
     /// A login code was sent.
     CodeSent { phone_code_hash: String },
+    PasswordRequired { hint: Option<String> },
     /// The phone number has no account yet.
     SignUpRequired { phone_code_hash: String },
     SignedIn { user: User },

@@ -276,6 +276,7 @@ pub fn run_command(state: &AppState, command: &Command) -> Vec<Event> {
             vec![Event::CodeSent { phone_code_hash: "demo".to_string() }]
         }
         Command::SignIn { .. } => vec![Event::SignedIn { user: demo_user() }],
+        Command::CheckPassword { .. } => vec![Event::Error { message: "Password sign-in is not available in the preview".into() }],
         Command::SignUp { .. } => vec![Event::SignedUp { user: demo_user() }],
         Command::LogOut => vec![Event::LoggedOut],
         Command::LoadDialogs { .. } => vec![Event::Dialogs { chats: demo_chats(state.now) }],

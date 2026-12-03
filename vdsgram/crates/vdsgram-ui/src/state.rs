@@ -34,6 +34,8 @@ pub enum AuthStep {
     Phone,
     /// A code was sent; `phone_code_hash` identifies it.
     Code { phone_code_hash: String },
+    /// The account requires two-step verification.
+    Password { hint: Option<String> },
     /// The number has no account yet.
     SignUp { phone_code_hash: String },
     /// Signed in.
@@ -80,6 +82,7 @@ pub struct AppState {
     pub busy: bool,
     pub phone: String,
     pub code: String,
+    pub password: String,
     pub first_name: String,
     pub last_name: String,
     pub search: String,
@@ -154,6 +157,7 @@ impl AppState {
             busy: false,
             phone: String::new(),
             code: String::new(),
+            password: String::new(),
             first_name: String::new(),
             last_name: String::new(),
             search: String::new(),
@@ -238,6 +242,18 @@ impl AppState {
                     _ => {}
                 }
             }
+            Action::SubmitPassword => {
+                if matches!(self.auth, AuthStep::Password { .. }) {
+                    if self.password.is_empty() {
+                        self.toast = Some(Toast::error("Enter your password"));
+                    } else {
+                        self.busy = true;
+                        self.toast = None;
+                        let password = std::mem::take(&mut self.password);
+                        out.push(Command::CheckPassword { password });
+                    }
+                }
+            }
             Action::SubmitName => {
                 let first_name = self.first_name.trim().to_string();
                 match self.auth.clone() {
@@ -275,6 +291,7 @@ impl AppState {
                     if !matches!(self.auth, AuthStep::Phone | AuthStep::Ready) {
                         self.auth = AuthStep::Phone;
                         self.code.clear();
+                        self.password.clear();
                     }
                 }
                 Screen::ChatList => {}
@@ -377,6 +394,12 @@ impl AppState {
                 self.auth = AuthStep::Code { phone_code_hash };
                 self.code.clear();
             }
+            Event::PasswordRequired { hint } => {
+                self.busy = false;
+                self.code.clear();
+                self.password.clear();
+                self.auth = AuthStep::Password { hint };
+            }
             Event::SignUpRequired { phone_code_hash } => {
                 self.busy = false;
                 self.auth = AuthStep::SignUp { phone_code_hash };
@@ -384,6 +407,8 @@ impl AppState {
             Event::SignedIn { user } | Event::SignedUp { user } => {
                 self.busy = false;
                 self.auth = AuthStep::Ready;
+                self.code.clear();
+                self.password.clear();
                 self.user = Some(user);
                 self.screen = Screen::ChatList;
                 self.chats.clear();
@@ -403,6 +428,7 @@ impl AppState {
                 self.loading.clear();
                 self.more.clear();
                 self.code.clear();
+                self.password.clear();
                 self.search.clear();
                 self.toast = Some(Toast::info("Signed out", self.now));
             }
@@ -554,6 +580,7 @@ impl AppState {
         match id {
             "phone" => self.phone = value,
             "code" => self.code = value,
+            "password" => self.password = value,
             "first_name" => self.first_name = value,
             "last_name" => self.last_name = value,
             "search" => self.search = value,

@@ -93,6 +93,16 @@ fn auth_view(state: &AppState) -> Node {
                 text_button(state, "Change the number", Action::Back),
             ],
         ),
+        AuthStep::Password { hint } => {
+            let mut field = input(state, "password", &state.password, "Password", false);
+            if let Node::Input { secure, .. } = &mut field { *secure = true; }
+            (
+                "Two-step verification".to_string(),
+                hint.as_ref().map(|hint| format!("Password hint: {}", hint)).unwrap_or_else(|| "Enter your password.".to_string()),
+                vec![field],
+                vec![button(state, "Sign in", Action::SubmitPassword, !state.busy), text_button(state, "Change the number", Action::Back)],
+            )
+        }
         AuthStep::SignUp { .. } => (
             "Create an account".to_string(),
             format!("{} has no account yet.", state.phone),

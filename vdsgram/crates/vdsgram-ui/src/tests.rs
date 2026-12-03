@@ -971,3 +971,34 @@ fn the_settings_screen_shows_the_account() {
     let text = render_text(&view(&state), &plain(60));
     assert!(text.contains("[Light theme]"));
 }
+
+#[test]
+fn password_challenge_uses_secure_input_and_clears_password() {
+    let mut state = AppState::new();
+    state.code = "12345".into();
+    state.apply(Event::PasswordRequired { hint: Some("a hint".into()) });
+    assert!(state.code.is_empty());
+    assert_eq!(state.auth, AuthStep::Password { hint: Some("a hint".into()) });
+    let view_json = node_to_json(&view(&state)).to_string();
+    assert!(view_json.contains("\"id\":\"password\""));
+    assert!(view_json.contains("\"secure\":true"));
+    assert_eq!(state.dispatch(Action::SubmitPassword), Vec::<Command>::new());
+    state.dispatch(Action::InputChanged { id: "password".into(), value: " password ".into() });
+    assert_eq!(state.dispatch(Action::SubmitPassword), vec![Command::CheckPassword { password: " password ".into() }]);
+    assert!(state.password.is_empty());
+    state.apply(Event::Error { message: "Wrong password".into() });
+    assert!(!state.busy);
+    state.dispatch(Action::InputChanged { id: "password".into(), value: "try again".into() });
+    state.dispatch(Action::Back);
+    assert!(state.password.is_empty());
+    assert_eq!(state.auth, AuthStep::Phone);
+}
+
+#[test]
+fn password_challenge_protocol_round_trips() {
+    for hint in [None, Some("remember".to_string())] {
+        let event = Event::PasswordRequired { hint };
+        assert_eq!(event_from_json(&event_to_json(&event)).unwrap(), event);
+    }
+    assert_eq!(action_from_json(&action_to_json(&Action::SubmitPassword)).unwrap(), Action::SubmitPassword);
+}

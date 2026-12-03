@@ -394,6 +394,9 @@ impl<B: Backend> Runtime<B> {
                     Err(error) => self.fail(error),
                 }
             }
+            Command::CheckPassword { .. } => {
+                self.emit(Event::Error { message: "Two-step verification is not supported by the legacy backend".to_string() });
+            }
             Command::SignUp { phone, phone_code_hash, first_name, last_name } => {
                 if let Err(error) = self.connect() {
                     self.emit(Event::Error { message: describe(&error) });

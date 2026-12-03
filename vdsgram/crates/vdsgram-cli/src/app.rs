@@ -206,6 +206,7 @@ pub fn auth<B: Backend>(
                 app.runtime.dispatch(Action::InputChanged { id: "code".to_string(), value: code });
                 app.runtime.dispatch(Action::SubmitCode);
             }
+            AuthStep::Password { .. } => return Err("Two-step verification is not supported by the legacy backend; use `vdsgram tg auth`".into()),
             AuthStep::SignUp { .. } => {
                 let first = ask(input, output, "First name: ")?;
                 let last = ask(input, output, "Last name (optional): ")?;
