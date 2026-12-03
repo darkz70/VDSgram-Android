@@ -1,0 +1,23 @@
+[package]
+name = "vdsgram-engine"
+description = "The grammers network engine of the stock Telegram for Android client"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+publish = false
+
+[lib]
+name = "vdsgram_engine"
+crate-type = ["cdylib", "rlib"]
+
+[[test]]
+name = "engine"
+path = "src/tests.rs"
+
+[dependencies]
+vdsgram-telegram = { path = "../vdsgram/crates/vdsgram-telegram" }
+jni = { version = "0.21", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync"] }

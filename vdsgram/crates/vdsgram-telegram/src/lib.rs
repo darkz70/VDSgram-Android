@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use grammers_client::client::{LoginToken, PasswordToken};
 use grammers_client::{Client, SenderPool, SignInError};
+use grammers_mtsender::SenderPoolHandle;
 use grammers_session::storages::SqliteSession;
 pub use grammers_session::types::{PeerId, PeerKind, PeerRef};
 pub use grammers_client::{message::Message, peer::{Dialog, Peer}};
@@ -84,6 +85,78 @@ pub enum LoginResult {
 enum Challenge {
     Code(LoginToken),
     Password(PasswordToken),
+}
+
+/// A raw MTProto connection used by another Telegram client implementation.
+///
+/// grammers performs the transport encryption, the authorization-key
+/// negotiation and the MTProto framing; the caller sends the serialized bodies
+/// of its own TL layer and parses the answers itself. A session that is used by
+/// a [`RawSession`] must not be opened by [`Telegram`] at the same time.
+pub struct RawSession {
+    handle: SenderPoolHandle,
+    session: Arc<SqliteSession>,
+    updates: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<grammers_session::updates::UpdatesLike>>>,
+    runner: JoinHandle<()>,
+}
+
+impl RawSession {
+    /// Opens a durable session for raw traffic. The Tokio runtime must be
+    /// entered before calling this function.
+    pub async fn open(settings: Settings) -> Result<Self, Error> {
+        if settings.api_id <= 0 {
+            return Err(Error::Configuration("Telegram API ID is required".into()));
+        }
+        if settings.session_path.as_os_str().is_empty() {
+            return Err(Error::Configuration("session path is empty".into()));
+        }
+        if let Some(parent) = settings.session_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).map_err(|e| Error::Session(e.to_string()))?;
+        }
+        protect_session_file(&settings.session_path)?;
+        let session = Arc::new(SqliteSession::open(&settings.session_path).await
+            .map_err(|e| Error::Session(e.to_string()))?);
+        let SenderPool { runner, handle, updates } = SenderPool::new(session.clone(), settings.api_id);
+        let runner = tokio::spawn(runner.run());
+        Ok(Self { handle: handle.thin, session, updates: std::sync::Mutex::new(Some(updates)), runner })
+    }
+
+    /// The datacenter that holds the current authorization key.
+    pub fn home_dc(&self) -> Result<i32, Error> {
+        use grammers_session::Session as _;
+        self.session.home_dc_id().map_err(|e| Error::Session(e.to_string()))
+    }
+
+    /// True when a permanent authorization key is stored for the home DC.
+    pub fn has_auth_key(&self) -> bool {
+        use grammers_session::Session as _;
+        self.home_dc().ok().and_then(|dc| self.session.dc_option(dc).ok().flatten())
+            .map(|option| option.auth_key.is_some()).unwrap_or(false)
+    }
+
+    /// Sends one serialized TL function and returns the raw serialized answer.
+    pub async fn invoke(&self, dc: i32, body: &[u8]) -> Result<Vec<u8>, String> {
+        self.handle.invoke_in_dc(dc, body.to_vec()).await.map_err(|e| e.to_string())
+    }
+
+    /// Takes the update stream once; later calls return `None`.
+    pub fn take_updates(
+        &self,
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<grammers_session::updates::UpdatesLike>> {
+        self.updates.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    /// Stops the connection pool; the session file remains usable.
+    pub fn shutdown(self) {
+        self.handle.quit();
+        self.runner.abort();
+    }
+}
+
+impl fmt::Debug for RawSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RawSession")
+    }
 }
 
 /// Owns the Telegram connection and its in-progress login challenge.
@@ -226,6 +299,30 @@ fn protect_session_file(path: &Path) -> Result<(), Error> {
 
 #[cfg(not(unix))]
 fn protect_session_file(_path: &Path) -> Result<(), Error> { Ok(()) }
+
+#[cfg(test)]
+mod raw_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_raw_session_opens_at_the_default_datacenter() {
+        let dir = std::env::temp_dir().join(format!("vdsgram-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let settings = Settings {
+            api_id: 1,
+            api_hash: String::new(),
+            session_path: dir.join("raw.session"),
+        };
+        let session = RawSession::open(settings).await.expect("open a raw session");
+        let dc = session.home_dc().expect("a home datacenter");
+        assert!((1..=5).contains(&dc));
+        assert!(!session.has_auth_key(), "a new session has no authorization key");
+        assert!(session.take_updates().is_some(), "the update stream is available once");
+        assert!(session.take_updates().is_none(), "and only once");
+        session.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
 
 #[cfg(test)]
 mod tests {
