@@ -86,3 +86,6 @@
 # Use -keep to explicitly keep any other classes shrinking would remove
 #-dontoptimize
 #-dontobfuscate
+# org.vdsgram.bridge: the JNI exports Java_org_vdsgram_bridge_VdsgramNative_<method> are resolved by
+# name, so the class and its native methods keep their names.
+-keep class org.vdsgram.bridge.** { *; }

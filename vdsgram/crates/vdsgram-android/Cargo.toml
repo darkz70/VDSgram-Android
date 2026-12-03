@@ -1,0 +1,20 @@
+[package]
+name = "vdsgram-android"
+description = "The JNI bridge between the VDSgram client and the Android app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+# `cdylib` is the `libvdsgram.so` the app loads; `rlib` is for the tests
+# and for hosts that drive the runtime themselves.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vdsgram-crypto = { path = "../vdsgram-crypto" }
+vdsgram-api = { path = "../vdsgram-api" }
+vdsgram-client = { path = "../vdsgram-client" }
+vdsgram-ui = { path = "../vdsgram-ui" }
