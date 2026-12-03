@@ -117,7 +117,8 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeClose(
         return;
     }
     let boxed = unsafe { Box::from_raw(handle as *mut Arc<Engine>) };
-    if let Ok(engine) = Arc::try_unwrap(boxed) {
+    let engine: Arc<Engine> = *boxed;
+    if let Ok(engine) = Arc::try_unwrap(engine) {
         engine.close();
     }
 }
