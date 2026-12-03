@@ -24,7 +24,23 @@ jobs:
         with:
           workspaces: vdsgram
       - name: Build
-        run: cargo build --workspace --all-targets
+        shell: bash
+        run: |
+          set +e
+          cargo build --workspace --all-targets --color never 2>&1 | tee "$RUNNER_TEMP/build.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          lines = Path(os.environ['RUNNER_TEMP'], 'build.log').read_text(errors='replace').splitlines()
+          for i, line in enumerate(lines):
+              if line.startswith('error'):
+                  text = '\n'.join(lines[i:i+8]).replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D')
+                  print('::error::' + text)
+          PYCODE
+          fi
+          exit "$status"
         working-directory: vdsgram
       - name: Test
         run: cargo test --workspace
