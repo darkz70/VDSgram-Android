@@ -365,6 +365,7 @@ fn options_understand_every_command() {
         all.extend_from_slice(list);
         Options::parse(&args(&all), &env(&[]), false).unwrap().command
     };
+    assert_eq!(parse(&["check"]), Command::Check);
     assert_eq!(parse(&["auth"]), Command::Auth);
     assert_eq!(parse(&["chats"]), Command::Chats);
     assert_eq!(parse(&["logout"]), Command::LogOut);
@@ -593,7 +594,7 @@ fn log_out_ends_the_session() {
 #[test]
 fn sessions_of_their_own_are_not_commands() {
     let mut app = with_chat();
-    for command in [Command::Auth, Command::Repl, Command::Help, Command::Version] {
+    for command in [Command::Auth, Command::Check, Command::Repl, Command::Help, Command::Version] {
         assert!(app::run(&mut app, &command).is_err());
     }
     assert!(app.runtime.backend().calls.is_empty());

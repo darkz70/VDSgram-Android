@@ -44,15 +44,14 @@ jobs:
           workspaces: vdsgram
       - name: Connect to Telegram, exchange a key and read the configuration
         env:
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          VDSGRAM_API_ID: ${{ secrets.TG_API_ID }}
+          VDSGRAM_API_HASH: ${{ secrets.TG_API_HASH }}
         run: |
-          if [ -z "${TG_API_ID:-}" ] || [ -z "${TG_API_HASH:-}" ]; then
+          if [ -z "${VDSGRAM_API_ID:-}" ] || [ -z "${VDSGRAM_API_HASH:-}" ]; then
             echo "TG_API_ID and TG_API_HASH are not set: the live check is skipped."
             exit 0
           fi
           # A throwaway directory: nothing of the session survives the job.
           data="$(mktemp -d)"
-          VDSGRAM_DATA_DIR="$data" cargo run --quiet -p vdsgram-cli -- \
-            --api-id "$TG_API_ID" --api-hash "$TG_API_HASH" check
-          rm -rf "$data"
+          trap 'rm -rf "$data"' EXIT
+          VDSGRAM_DATA_DIR="$data" cargo run --quiet -p vdsgram-cli -- check

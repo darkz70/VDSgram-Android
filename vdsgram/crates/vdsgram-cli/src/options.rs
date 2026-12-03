@@ -11,6 +11,7 @@ pub const USAGE: &str = "\
 usage: vdsgram [options] <command>
 
 commands:
+  check                check Telegram connectivity without logging in
   auth                 sign in: phone number, code, and a name for a new account
   chats                list the chats
   history <peer>       show the messages of a chat
@@ -44,6 +45,7 @@ pub enum Command {
     Help,
     Version,
     Auth,
+    Check,
     Chats,
     History { peer: PeerId },
     Send { peer: PeerId, text: String },
@@ -126,6 +128,7 @@ impl Options {
             Some("help") => Command::Help,
             Some("version") => Command::Version,
             Some("auth") => Command::Auth,
+            Some("check") => Command::Check,
             Some("chats") => Command::Chats,
             Some("logout") => Command::LogOut,
             Some("history") | Some("read") => {

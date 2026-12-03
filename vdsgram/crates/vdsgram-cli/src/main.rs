@@ -9,6 +9,8 @@ use vdsgram_cli::app::{self, App};
 use vdsgram_cli::options::{Command, Options, USAGE};
 use vdsgram_cli::repl;
 
+mod check;
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let options =
@@ -34,6 +36,7 @@ fn run(options: Options) -> Result<(), String> {
             print!("{}", USAGE);
             return Ok(());
         }
+        Command::Check => return check::run(&options.config),
         Command::Version => {
             println!("vdsgram {}", vdsgram_cli::VERSION);
             return Ok(());

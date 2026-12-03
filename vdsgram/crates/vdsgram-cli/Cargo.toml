@@ -17,3 +17,8 @@ vdsgram-ui = { path = "../vdsgram-ui" }
 # The runtime and the backend live in the bridge; the terminal client drives
 # them through its library.
 vdsgram-android = { path = "../vdsgram-android" }
+
+# A login-free connectivity probe using the new Telegram implementation.
+grammers-client = { version = "=0.10.0", default-features = false }
+grammers-session = { version = "=0.10.0", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
