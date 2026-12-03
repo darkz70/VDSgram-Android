@@ -1,0 +1,15 @@
+[package]
+name = "vdsgram-client"
+description = "The VDSgram client: transports, connections, key exchange, requests and updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vdsgram-crypto = { path = "../vdsgram-crypto" }
+vdsgram-tl = { path = "../vdsgram-tl" }
+vdsgram-mtproto = { path = "../vdsgram-mtproto" }
+vdsgram-api = { path = "../vdsgram-api" }
