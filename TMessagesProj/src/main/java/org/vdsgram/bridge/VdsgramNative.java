@@ -37,21 +37,24 @@ public final class VdsgramNative {
      *                   {@code {"api_id":12345,"api_hash":"...","data_dir":"/data/user/0/.../files"}}
      * @return the handle of the session, or 0 when the configuration is not usable
      */
-    public static native long open(String configJson);
+    private static native long nativeOpen(String configJson);
+    public static long open(String configJson) { return nativeOpen(configJson); }
 
     /**
      * Posts an action of the user.
      *
      * @return whether the action was queued
      */
-    public static native boolean action(long handle, String actionJson);
+    private static native boolean nativeAction(long handle, String actionJson);
+    public static boolean action(long handle, String actionJson) { return nativeAction(handle, actionJson); }
 
     /**
      * The current screen, as JSON.
      *
      * @return the view tree, or null for an unknown handle
      */
-    public static native String view(long handle);
+    private static native String nativeView(long handle);
+    public static String view(long handle) { return nativeView(handle); }
 
     /**
      * Waits for a change of the screen or for an event.
@@ -59,10 +62,12 @@ public final class VdsgramNative {
      * @param timeoutMs how long to wait, in milliseconds
      * @return {@code {"revision":N,"events":[...]}}, or null for an unknown handle
      */
-    public static native String poll(long handle, int timeoutMs);
+    private static native String nativePoll(long handle, int timeoutMs);
+    public static String poll(long handle, int timeoutMs) { return nativePoll(handle, timeoutMs); }
 
     /**
      * Stops a session and frees its resources. The handle is not valid afterwards.
      */
-    public static native void close(long handle);
+    private static native void nativeClose(long handle);
+    public static void close(long handle) { nativeClose(handle); }
 }

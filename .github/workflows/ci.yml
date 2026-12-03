@@ -100,6 +100,45 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android_apk:
+    name: Build experimental lightweight Android APK
+    needs: android_core
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vdsgram-android-arm64-jni
+          path: vdsgram-android-lite/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Strip native library
+        shell: bash
+        run: |
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" ]; then
+            ndk="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded vdsgram-android-lite/app/src/main/jniLibs/arm64-v8a/libvdsgram.so
+      - name: Build debug APK
+        working-directory: vdsgram-android-lite
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
+      - name: Show APK size
+        run: ls -lh vdsgram-android-lite/app/build/outputs/apk/debug/*.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vdsgram-lite-arm64-debug-apk
+          path: vdsgram-android-lite/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
   live:
     name: Live Telegram check (no login)
     runs-on: ubuntu-latest
