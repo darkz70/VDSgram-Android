@@ -119,7 +119,13 @@ pub unsafe extern "C" fn Java_org_vdsgram_bridge_VdsgramNative_nativeOpen(
     config: jstring,
 ) -> jlong {
     let Some(text) = read_string(env, config) else { return 0 };
-    match Config::from_json(&text).and_then(|config| session::open(&config)) {
+    let backend = Json::parse(&text).ok().and_then(|json| json.get("backend").and_then(|v| v.as_str()).map(str::to_owned));
+    let opened = Config::from_json(&text).and_then(|config| match backend.as_deref() {
+        None | Some("legacy") => session::open(&config),
+        Some("grammers") => session::open_grammers(&config),
+        Some(_) => Err("unknown backend".into()),
+    });
+    match opened {
         Ok(handle) => handle,
         Err(_) => 0,
     }

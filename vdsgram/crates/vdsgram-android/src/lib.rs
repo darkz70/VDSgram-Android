@@ -21,6 +21,7 @@ pub mod backend;
 pub mod config;
 pub mod convert;
 pub mod jni;
+pub mod grammers_worker;
 pub mod runtime;
 pub mod session;
 

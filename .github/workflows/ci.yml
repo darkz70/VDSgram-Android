@@ -47,7 +47,7 @@ jobs:
         working-directory: vdsgram
 
   android_core:
-    name: Cross-compile grammers core for Android
+    name: Cross-compile Android JNI library
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -75,7 +75,7 @@ jobs:
           export AR_aarch64_linux_android="$bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android24-clang"
           set +e
-          cargo build --color never -p vdsgram-telegram --target aarch64-linux-android 2>&1 | tee "$RUNNER_TEMP/android.log"
+          cargo build --color never -p vdsgram-android --target aarch64-linux-android 2>&1 | tee "$RUNNER_TEMP/android.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             python3 - <<'PYCODE'

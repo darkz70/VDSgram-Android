@@ -64,6 +64,23 @@ impl Session {
         Ok(Session { shared, jobs: Some(jobs), _worker: Some(worker) })
     }
 
+    /// Starts the experimental grammers worker. It uses a separate SQLite
+    /// session and never falls back to the legacy transport.
+    pub fn spawn_grammers(config: &Config, state: AppState) -> Result<Session, String> {
+        if config.test_mode || config.dc_id != 0 {
+            return Err("grammers backend does not support test mode or custom datacenters yet".into());
+        }
+        if config.data_dir.is_none() { return Err("grammers backend requires a data directory".into()); }
+        let shared = Shared::new(state);
+        let worker_shared = shared.clone();
+        let config = config.clone();
+        let (jobs, inbox) = mpsc::channel();
+        let worker = thread::Builder::new().name("vdsgram-grammers".into())
+            .spawn(move || crate::grammers_worker::run(config, worker_shared, inbox))
+            .map_err(|e| format!("cannot start grammers worker: {e}"))?;
+        Ok(Session { shared, jobs: Some(jobs), _worker: Some(worker) })
+    }
+
     /// A session whose worker the host runs itself with [`run_worker`].
     pub fn attached(shared: Arc<Shared>, jobs: Sender<Job>) -> Session {
         Session { shared, jobs: Some(jobs), _worker: None }
@@ -153,6 +170,13 @@ pub fn open(config: &Config) -> Result<i64, String> {
     state.theme = if config.dark { Theme::dark() } else { Theme::light() };
     let session = Session::spawn(ClientBackend::new(config), state)?;
     Ok(register(session))
+}
+
+/// Opens an explicitly opted-in grammers session.
+pub fn open_grammers(config: &Config) -> Result<i64, String> {
+    let mut state = AppState::new();
+    state.theme = if config.dark { Theme::dark() } else { Theme::light() };
+    Ok(register(Session::spawn_grammers(config, state)?))
 }
 
 /// Adds a session to the process and returns its handle.

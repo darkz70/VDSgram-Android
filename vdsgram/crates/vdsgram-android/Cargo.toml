@@ -18,3 +18,8 @@ vdsgram-crypto = { path = "../vdsgram-crypto" }
 vdsgram-api = { path = "../vdsgram-api" }
 vdsgram-client = { path = "../vdsgram-client" }
 vdsgram-ui = { path = "../vdsgram-ui" }
+
+# Experimental grammers worker; the legacy backend remains the default.
+vdsgram-telegram = { path = "../vdsgram-telegram" }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+grammers-client = { version = "=0.10.0", default-features = false }
