@@ -1002,3 +1002,17 @@ fn password_challenge_protocol_round_trips() {
     }
     assert_eq!(action_from_json(&action_to_json(&Action::SubmitPassword)).unwrap(), Action::SubmitPassword);
 }
+
+#[test]
+fn remote_deletion_waits_for_server_confirmation() {
+    let mut state = signed_in();
+    let peer = PeerId::user(7);
+    let item = message(42, peer, "hello", NOW, false);
+    state.apply(Event::History { peer, messages: vec![item], more: false });
+    assert_eq!(state.dispatch(Action::DeleteMessage { peer, id: 42 }), vec![Command::DeleteMessages { peer, ids: vec![42] }]);
+    assert!(state.messages(peer).iter().any(|message| message.id == 42));
+    state.apply(Event::Error { message: "not deleted".into() });
+    assert!(state.messages(peer).iter().any(|message| message.id == 42));
+    state.apply(Event::MessagesDeleted { peer, ids: vec![42] });
+    assert!(state.messages(peer).iter().all(|message| message.id != 42));
+}

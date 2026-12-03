@@ -471,8 +471,9 @@ impl<B: Backend> Runtime<B> {
                 if !self.backend.is_connected() {
                     return;
                 }
-                if let Err(error) = self.backend.delete_messages(peer, &ids) {
-                    self.fail(error);
+                match self.backend.delete_messages(peer, &ids) {
+                    Ok(()) => self.emit(Event::MessagesDeleted { peer, ids }),
+                    Err(error) => self.fail(error),
                 }
             }
         }

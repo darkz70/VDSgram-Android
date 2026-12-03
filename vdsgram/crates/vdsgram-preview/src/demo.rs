@@ -319,7 +319,8 @@ pub fn run_command(state: &AppState, command: &Command) -> Vec<Event> {
             }
             events
         }
-        Command::ReadHistory { .. } | Command::DeleteMessages { .. } => Vec::new(),
+        Command::ReadHistory { .. } => Vec::new(),
+        Command::DeleteMessages { peer, ids } => vec![Event::MessagesDeleted { peer: *peer, ids: ids.clone() }],
     }
 }
 

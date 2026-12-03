@@ -104,6 +104,14 @@ impl Telegram {
             return Err(Error::Configuration("provide 1 to 100 positive message IDs".into()));
         }
         let reference = self.peer_ref(peer).await?;
+        // Non-channel message IDs are account-wide, not scoped by the request.
+        // Ask the server for these IDs and verify every one belongs to the
+        // requested peer before invoking the destructive operation.
+        let messages = self.client.get_messages_by_id(reference, ids).await
+            .map_err(|e| Error::Network(e.to_string()))?;
+        if messages.len() != ids.len() || messages.iter().any(Option::is_none) {
+            return Err(Error::State("message not found in the selected chat; nothing deleted".into()));
+        }
         self.client.delete_messages(reference, ids).await.map_err(|e| Error::Network(e.to_string()))?;
         Ok(())
     }

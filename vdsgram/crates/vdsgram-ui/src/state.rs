@@ -349,19 +349,15 @@ impl AppState {
                 }
             }
             Action::DeleteMessage { peer, id } => {
-                if let Some(list) = self.messages.get_mut(&peer) {
-                    list.retain(|message| message.id != id);
-                }
-                let last = self.messages.get(&peer).and_then(|list| list.last()).cloned();
-                match last {
-                    Some(message) => self.note_message(&message, true),
-                    None => {
-                        if let Some(chat) = self.chat_mut(peer) {
-                            chat.last_message = None;
-                        }
+                if id <= 0 {
+                    // An unsent local placeholder is never a Telegram ID.
+                    if let Some(list) = self.messages.get_mut(&peer) {
+                        list.retain(|message| message.id != id);
                     }
+                } else {
+                    // Keep the message visible until the server confirms.
+                    out.push(Command::DeleteMessages { peer, ids: vec![id] });
                 }
-                out.push(Command::DeleteMessages { peer, ids: vec![id] });
             }
             Action::OpenSettings => self.screen = Screen::Settings,
             Action::SwitchTheme => {

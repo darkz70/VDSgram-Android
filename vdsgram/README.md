@@ -119,11 +119,17 @@ process at the same time. Test mode and custom datacenters are rejected.
 
 This is not yet the app's default and has not been tested with an authenticated
 account or on a device. It supports login (including two-step verification),
-dialogs, text history/sending, read receipts and basic updates. Channels and
-supergroups, logout and deletion are intentionally unavailable; media is a
-placeholder. A send timeout has an uncertain result: check the chat before
+dialogs, text history/sending, read receipts and basic updates. Supergroups, logout and server-confirmed deletion are supported in the
+experimental bridge. Broadcast channels remain unavailable until sponsored
+messages are implemented; media is a placeholder. After logout close and
+reopen the native session before signing in again. A send timeout has an uncertain result: check the chat before
 retrying. Start with a separate test account; unofficial clients can put an
-account at risk. The CI ARM64 build produces the JNI library, not an APK.
+account at risk. The CI ARM64 build produces the JNI library, not an APK. In GitHub, open
+**Actions → CI → a successful run → Artifacts** and download
+`vdsgram-android-arm64-jni`. It contains `arm64-v8a/libvdsgram.so`; this is
+not a standalone application and does not automatically replace the Android
+app's existing UI or backend. Run CI manually using **Run workflow** on this
+branch if needed.
 
 ## The Android app
 
