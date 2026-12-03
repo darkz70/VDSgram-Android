@@ -1,0 +1,157 @@
+//! Experimental grammers CLI. Its SQLite session is deliberately separate
+//! from the legacy client's key files; the two must not be used interchangeably.
+
+use std::future::Future;
+use std::io::{self, IsTerminal, Write};
+use std::time::Duration;
+
+use vdsgram_android::Config;
+use vdsgram_cli::options::Command;
+use vdsgram_telegram::{Error, LoginResult, Peer, PeerId, PeerKind, Settings, Telegram};
+use vdsgram_ui::{PeerId as UiPeerId, PeerKind as UiPeerKind};
+
+fn peer_id(peer: UiPeerId) -> Result<PeerId, String> {
+    let id = match peer.kind {
+        UiPeerKind::User => PeerId::user(peer.id),
+        UiPeerKind::Chat => PeerId::chat(peer.id),
+        UiPeerKind::Channel => PeerId::channel(peer.id),
+    };
+    id.ok_or_else(|| "peer ID is out of range".into())
+}
+
+fn display_peer(peer: PeerId) -> String {
+    let prefix = match peer.kind() {
+        PeerKind::User => "u",
+        PeerKind::Chat => "c",
+        PeerKind::Channel => "ch",
+    };
+    format!("{}{}", prefix, peer.bare_id().unwrap_or(0))
+}
+
+// Do not let terminal escape sequences received from a remote peer control
+// the terminal. Preserve newlines and printable text.
+fn safe(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').collect()
+}
+
+async fn request<T>(timeout: Duration, future: impl Future<Output = Result<T, Error>>) -> Result<T, String> {
+    tokio::time::timeout(timeout, future).await
+        .map_err(|_| "Telegram request timed out; its result may be unknown".to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn prompt(label: &str) -> Result<String, String> {
+    print!("{}", label);
+    io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut value = String::new();
+    if io::stdin().read_line(&mut value).map_err(|e| e.to_string())? == 0 {
+        return Err("unexpected end of input".into());
+    }
+    Ok(value.trim().to_owned())
+}
+
+pub fn run(config: &Config, command: &Command) -> Result<(), String> {
+    if config.test_mode || config.dc_id != 0 {
+        return Err("tg commands do not support --test or --dc yet".into());
+    }
+    if matches!(command, Command::TgAuth) && !io::stdin().is_terminal() {
+        return Err("tg auth requires an interactive terminal".into());
+    }
+    let directory = config.data_dir.as_ref().ok_or("no session directory configured")?;
+    let settings = Settings {
+        api_id: config.api_id,
+        api_hash: config.api_hash.clone(),
+        session_path: directory.join("grammers.session"),
+    };
+    let timeout = Duration::from_millis(config.timeout_ms);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let mut telegram = Telegram::open(settings).await.map_err(|e| e.to_string())?;
+        let authorized = request(timeout, telegram.is_authorized()).await?;
+        if matches!(command, Command::TgAuth) {
+            if authorized {
+                println!("Already signed in.");
+                return Ok(());
+            }
+            eprintln!("Login creates a Telegram session. Use a separate test number; new app credentials can trigger account restrictions.");
+            let phone = prompt("Phone number (international format): ")?;
+            request(timeout, telegram.request_code(&phone)).await?;
+            for _ in 0..3 {
+                let code = rpassword::prompt_password("Login code: ").map_err(|e| e.to_string())?;
+                match tokio::time::timeout(timeout, telegram.submit_code(&code)).await {
+                    Err(_) => return Err("Login request timed out; restart login".into()),
+                    Ok(Err(Error::InvalidCode)) => { eprintln!("Invalid or expired code."); continue; }
+                    Ok(Err(error)) => return Err(error.to_string()),
+                    Ok(Ok(LoginResult::Authorized(user))) => {
+                        println!("Signed in as {}.", safe(&user.first_name));
+                        return Ok(());
+                    }
+                    Ok(Ok(LoginResult::PasswordRequired { hint })) => {
+                        if let Some(hint) = hint { eprintln!("Password hint: {}", safe(&hint)); }
+                        for _ in 0..3 {
+                            let password = rpassword::prompt_password("Two-step verification password: ").map_err(|e| e.to_string())?;
+                            match tokio::time::timeout(timeout, telegram.submit_password(&password)).await {
+                                Err(_) => return Err("Password request timed out; restart login".into()),
+                                Ok(Err(Error::InvalidPassword)) => eprintln!("Incorrect password."),
+                                Ok(Err(error)) => return Err(error.to_string()),
+                                Ok(Ok(user)) => {
+                                    println!("Signed in as {}.", safe(&user.first_name));
+                                    return Ok(());
+                                }
+                            }
+                        }
+                        return Err("Too many incorrect passwords; restart login".into());
+                    }
+                }
+            }
+            return Err("Too many incorrect codes; restart login".into());
+        }
+        if !authorized { return Err("Not signed in. Run `vdsgram tg auth` first.".into()); }
+        match command {
+            Command::TgChats => {
+                let dialogs = request(timeout, telegram.dialogs(100)).await?;
+                // Broadcast channels are not displayed until sponsored-message
+                // support is implemented. Megagroups remain group dialogs.
+                for dialog in dialogs {
+                    if matches!(&dialog.peer, Peer::Channel(_)) { continue; }
+                    println!("{}\t{}", display_peer(dialog.peer_id()), safe(dialog.peer.name().unwrap_or("Unknown")));
+                }
+            }
+            Command::TgHistory { peer } => {
+                let id = peer_id(*peer)?;
+                if id.kind() == PeerKind::Channel { return Err("Channel and supergroup history is not available yet".into()); }
+                let history = request(timeout, telegram.history(id, 40, 0)).await?;
+                for message in history.messages {
+                    let sender = message.sender().and_then(|p| p.name()).unwrap_or(if message.outgoing() { "You" } else { "Unknown" });
+                    let text = if message.text().is_empty() && message.media().is_some() { "[media]" } else { message.text() };
+                    println!("{} {}: {}", message.id(), safe(sender), safe(text));
+                }
+                if history.more { println!("[older messages available]"); }
+            }
+            Command::TgSend { peer, text } => {
+                let id = peer_id(*peer)?;
+                if id.kind() == PeerKind::Channel { return Err("Sending to channels and supergroups is not available yet".into()); }
+                let message = request(timeout, telegram.send_message(id, text)).await?;
+                println!("Sent message {}.", message.id());
+            }
+            _ => return Err("unsupported grammers command".into()),
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_terminal_controls() {
+        assert_eq!(safe("hello\u{1b}[2J\nworld\r"), "hello[2J\nworld");
+    }
+
+    #[test]
+    fn rejects_invalid_peer_ids() {
+        assert!(peer_id(UiPeerId::user(0)).is_err());
+        assert_eq!(display_peer(peer_id(UiPeerId::chat(42)).unwrap()), "c42");
+    }
+}

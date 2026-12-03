@@ -366,6 +366,10 @@ fn options_understand_every_command() {
         Options::parse(&args(&all), &env(&[]), false).unwrap().command
     };
     assert_eq!(parse(&["check"]), Command::Check);
+    assert_eq!(parse(&["tg", "auth"]), Command::TgAuth);
+    assert_eq!(parse(&["tg", "chats"]), Command::TgChats);
+    assert_eq!(parse(&["tg", "history", "u7"]), Command::TgHistory { peer: PeerId::user(7) });
+    assert_eq!(parse(&["tg", "send", "c3", "hello"]), Command::TgSend { peer: PeerId::chat(3), text: "hello".into() });
     assert_eq!(parse(&["auth"]), Command::Auth);
     assert_eq!(parse(&["chats"]), Command::Chats);
     assert_eq!(parse(&["logout"]), Command::LogOut);

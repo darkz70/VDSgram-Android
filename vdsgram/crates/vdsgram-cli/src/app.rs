@@ -143,7 +143,7 @@ pub fn run<B: Backend>(app: &mut App<B>, command: &Command) -> Result<String, St
             app.runtime.dispatch(Action::LogOut);
             return Ok("Signed out.".to_string());
         }
-        Command::Auth | Command::Check | Command::Repl | Command::Help | Command::Version => {
+        Command::Auth | Command::Check | Command::TgAuth | Command::TgChats | Command::TgHistory { .. } | Command::TgSend { .. } | Command::Repl | Command::Help | Command::Version => {
             return Err("this command has a session of its own".to_string());
         }
     }

@@ -12,6 +12,10 @@ usage: vdsgram [options] <command>
 
 commands:
   check                check Telegram connectivity without logging in
+  tg auth              sign in using the new grammers session
+  tg chats             list private and group chats using grammers
+  tg history <peer>    show recent messages using grammers
+  tg send <peer> <text>  send text using grammers
   auth                 sign in: phone number, code, and a name for a new account
   chats                list the chats
   history <peer>       show the messages of a chat
@@ -46,6 +50,10 @@ pub enum Command {
     Version,
     Auth,
     Check,
+    TgAuth,
+    TgChats,
+    TgHistory { peer: PeerId },
+    TgSend { peer: PeerId, text: String },
     Chats,
     History { peer: PeerId },
     Send { peer: PeerId, text: String },
@@ -129,6 +137,18 @@ impl Options {
             Some("version") => Command::Version,
             Some("auth") => Command::Auth,
             Some("check") => Command::Check,
+            Some("tg") => match positional.get(1).map(String::as_str) {
+                Some("auth") if positional.len() == 2 => Command::TgAuth,
+                Some("chats") if positional.len() == 2 => Command::TgChats,
+                Some("history") if positional.len() == 3 => Command::TgHistory { peer: peer(&positional[2])? },
+                Some("send") if positional.len() >= 4 => {
+                    let peer = peer(&positional[2])?;
+                    let text = positional[3..].join(" ");
+                    if text.trim().is_empty() { return Err("tg send needs a text".into()); }
+                    Command::TgSend { peer, text }
+                }
+                _ => return Err("usage: tg auth | tg chats | tg history <peer> | tg send <peer> <text>".into()),
+            },
             Some("chats") => Command::Chats,
             Some("logout") => Command::LogOut,
             Some("history") | Some("read") => {
