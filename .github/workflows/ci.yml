@@ -122,7 +122,18 @@ jobs:
         shell: bash
         working-directory: vdsgram-engine
         run: |
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
+          toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # The SQLite build script calls the bare target compiler, not the
+          # linker variable, so the versioned NDK clang gets a visible name.
+          mkdir -p "$RUNNER_TEMP/toolchain"
+          for tool in clang clang++; do
+            ln -sf "$toolchain/aarch64-linux-android23-$tool" "$RUNNER_TEMP/toolchain/aarch64-linux-android-$tool"
+          done
+          export PATH="$RUNNER_TEMP/toolchain:$PATH"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$toolchain/aarch64-linux-android23-clang"
+          export CC_aarch64_linux_android="$toolchain/aarch64-linux-android23-clang"
+          export AR_aarch64_linux_android="$toolchain/llvm-ar"
+          export RANLIB_aarch64_linux_android="$toolchain/llvm-ranlib"
           cargo build --release --target aarch64-linux-android --color never 2>&1 | tee "$RUNNER_TEMP/engine.log" || {
             grep -E -A3 'error(\[|:)' "$RUNNER_TEMP/engine.log" | head -40 | while IFS= read -r line; do
               echo "::error::$line"
