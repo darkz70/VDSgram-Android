@@ -22,3 +22,5 @@ vdsgram-android = { path = "../vdsgram-android" }
 grammers-client = { version = "=0.10.0", default-features = false }
 grammers-session = { version = "=0.10.0", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+# grammers-crypto 0.10 expects the rc0 API; 2.0 final changed it incompatibly.
+glass_pumpkin = "=2.0.0-rc0"
