@@ -23,8 +23,8 @@ request builds use inert placeholders and cannot sign in. Local builders must
 provide `app/build/generated/vdsgram-assets/telegram-app.json` with keys
 `api_id` (integer) and `api_hash` (string) before invoking Gradle.
 
-The Telegram session is stored in app-private storage; Android backup and
-screenshots are disabled. Do not share login codes, 2FA passwords, or session
+The Telegram session is stored in app-private storage; Android backup is
+disabled. Screenshots are allowed and can capture messages and login details. Do not share login codes, 2FA passwords, or session
 files. Use a separate test account: unofficial clients can be restricted by
 Telegram.
 
