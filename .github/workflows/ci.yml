@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - arena/4e98075a-vdsgram-android
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vdsgram
+      - name: Build
+        run: cargo build --workspace --all-targets
+        working-directory: vdsgram
+      - name: Test
+        run: cargo test --workspace
+        working-directory: vdsgram
+
+  live:
+    name: Live Telegram check (no login)
+    runs-on: ubuntu-latest
+    # Secrets are never exposed to pull requests, and a pull request from a
+    # fork must not be able to reach Telegram with them.
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vdsgram
+      - name: Connect to Telegram, exchange a key and read the configuration
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -z "${TG_API_ID:-}" ] || [ -z "${TG_API_HASH:-}" ]; then
+            echo "TG_API_ID and TG_API_HASH are not set: the live check is skipped."
+            exit 0
+          fi
+          # A throwaway directory: nothing of the session survives the job.
+          data="$(mktemp -d)"
+          VDSGRAM_DATA_DIR="$data" cargo run --quiet -p vdsgram-cli -- \
+            --api-id "$TG_API_ID" --api-hash "$TG_API_HASH" check
+          rm -rf "$data"
