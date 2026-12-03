@@ -368,6 +368,7 @@ impl AppState {
                 self.theme = if self.theme.dark { Theme::light() } else { Theme::dark() };
             }
             Action::LogOut => {
+                self.password.clear();
                 self.busy = true;
                 out.push(Command::LogOut);
             }

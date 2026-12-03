@@ -84,7 +84,7 @@ is a terminal (`--color` and `--no-color` override that).
 
 The `tg` commands use the new Rust Telegram backend and a **separate** SQLite
 session (`~/.vdsgram/grammers.session`, or under `--data-dir`). They do not
-reuse the legacy session or change the Android bridge. Only run one client
+reuse the legacy session. Only run one client
 using that session at a time. The session file grants account access: keep it
 private and never share it.
 
@@ -108,6 +108,22 @@ updates are not a durable history; after a resync warning, reload the chat list
 and history. Broadcast channels, supergroups, media transfer, `--test`, and
 `--dc` are not supported by these commands yet. The other commands and Android
 still use the previous backend.
+
+### Experimental Android grammers bridge
+
+The JNI bridge can opt into the unfinished grammers backend by supplying
+`"backend":"grammers"` and an app-private `data_dir` in `nativeOpen`'s JSON
+configuration. It uses `grammers.session` in that directory, separately from
+legacy credentials. Do not open the same session from the CLI or another
+process at the same time. Test mode and custom datacenters are rejected.
+
+This is not yet the app's default and has not been tested with an authenticated
+account or on a device. It supports login (including two-step verification),
+dialogs, text history/sending, read receipts and basic updates. Channels and
+supergroups, logout and deletion are intentionally unavailable; media is a
+placeholder. A send timeout has an uncertain result: check the chat before
+retrying. Start with a separate test account; unofficial clients can put an
+account at risk. The CI ARM64 build produces the JNI library, not an APK.
 
 ## The Android app
 

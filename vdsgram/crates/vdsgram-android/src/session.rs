@@ -5,7 +5,8 @@
 //! and waits for changes; nothing ever calls back into the host, which is
 //! what keeps the JNI layer free of thread attachments.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -33,6 +34,26 @@ pub enum Job {
     Action(String),
     /// Stop the worker.
     Stop,
+}
+
+// Reserve each normalized session directory until its worker actually exits,
+// including after nativeClose has returned. This prevents two JNI sessions
+// in this process from sharing SQLite state and Telegram authorization keys.
+static GRAMMERS_DIRS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+struct DirectoryReservation(PathBuf);
+impl DirectoryReservation {
+    fn acquire(directory: &std::path::Path) -> Result<Self, String> {
+        std::fs::create_dir_all(directory).map_err(|e| format!("cannot create data directory: {e}"))?;
+        let path = directory.canonicalize().map_err(|e| format!("cannot resolve data directory: {e}"))?;
+        let mut active = GRAMMERS_DIRS.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap_or_else(|e| e.into_inner());
+        if !active.insert(path.clone()) { return Err("grammers session is already open or still closing".into()); }
+        Ok(Self(path))
+    }
+}
+impl Drop for DirectoryReservation {
+    fn drop(&mut self) {
+        GRAMMERS_DIRS.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
 }
 
 /// A running session.
@@ -70,13 +91,17 @@ impl Session {
         if config.test_mode || config.dc_id != 0 {
             return Err("grammers backend does not support test mode or custom datacenters yet".into());
         }
-        if config.data_dir.is_none() { return Err("grammers backend requires a data directory".into()); }
+        let directory = config.data_dir.as_ref().ok_or("grammers backend requires a data directory")?;
+        let reservation = DirectoryReservation::acquire(directory)?;
         let shared = Shared::new(state);
         let worker_shared = shared.clone();
         let config = config.clone();
         let (jobs, inbox) = mpsc::channel();
         let worker = thread::Builder::new().name("vdsgram-grammers".into())
-            .spawn(move || crate::grammers_worker::run(config, worker_shared, inbox))
+            .spawn(move || {
+                let _reservation = reservation;
+                crate::grammers_worker::run(config, worker_shared, inbox);
+            })
             .map_err(|e| format!("cannot start grammers worker: {e}"))?;
         Ok(Session { shared, jobs: Some(jobs), _worker: Some(worker) })
     }
@@ -220,4 +245,18 @@ pub fn close(handle: i64) -> bool {
 /// How many sessions are open.
 pub fn open_count() -> usize {
     sessions().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).len()
+}
+
+#[cfg(test)]
+mod reservation_tests {
+    use super::*;
+    #[test]
+    fn same_directory_cannot_be_reserved_twice() {
+        let dir = std::env::temp_dir().join(format!("vdsgram-reservation-{}", std::process::id()));
+        let first = DirectoryReservation::acquire(&dir).unwrap();
+        assert!(DirectoryReservation::acquire(&dir.join(".")).is_err());
+        drop(first);
+        assert!(DirectoryReservation::acquire(&dir).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
