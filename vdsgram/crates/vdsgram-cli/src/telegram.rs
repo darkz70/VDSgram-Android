@@ -11,6 +11,8 @@ use vdsgram_telegram::{Error, LoginResult, PeerId, PeerKind, Settings, StreamEve
 use grammers_client::{tl, update::Update};
 use vdsgram_ui::{PeerId as UiPeerId, PeerKind as UiPeerKind};
 
+mod tg_repl;
+
 fn peer_id(peer: UiPeerId) -> Result<PeerId, String> {
     let id = match peer.kind {
         UiPeerKind::User => PeerId::user(peer.id),
@@ -161,6 +163,9 @@ pub fn run(config: &Config, command: &Command) -> Result<(), String> {
                     if dialog.peer_id().kind() == PeerKind::Channel { continue; }
                     println!("{}\t{}", display_peer(dialog.peer_id()), safe(dialog.peer.name().unwrap_or("Unknown")));
                 }
+            }
+            Command::TgRepl => {
+                return tg_repl::run(&mut telegram, timeout).await;
             }
             Command::TgWatch => {
                 // Load peers first so grammers can resolve update gaps. This

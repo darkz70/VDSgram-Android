@@ -95,6 +95,7 @@ vdsgram tg chats               # private and basic group dialogs
 vdsgram tg history u123        # recent messages; does not mark them read
 vdsgram tg send u123 hello     # send a text message
 vdsgram tg watch               # show live messages; Ctrl-C stops it
+vdsgram tg repl                # interactive commands and live updates
 vdsgram tg read u123           # explicitly mark a conversation read
 vdsgram tg logout              # confirm, revoke and remove this session
 ```
