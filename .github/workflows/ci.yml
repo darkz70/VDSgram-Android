@@ -71,7 +71,7 @@ jobs:
           data="$(mktemp -d)"
           trap 'rm -rf "$data"' EXIT
           set +e
-          VDSGRAM_DATA_DIR="$data" cargo run --quiet -p vdsgram-cli -- check 2>&1 | tee "$RUNNER_TEMP/check.log"
+          VDSGRAM_DATA_DIR="$data" cargo run --quiet --color never -p vdsgram-cli -- check 2>&1 | tee "$RUNNER_TEMP/check.log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             python3 - <<'PYCODE'
@@ -85,3 +85,4 @@ jobs:
           PYCODE
           fi
           exit "$status"
+        working-directory: vdsgram
