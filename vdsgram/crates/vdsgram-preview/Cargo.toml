@@ -1,0 +1,12 @@
+[package]
+name = "vdsgram-preview"
+description = "An interactive HTML preview of the VDSgram interface, driven by demo data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vdsgram-ui = { path = "../vdsgram-ui" }
