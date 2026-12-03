@@ -140,9 +140,20 @@ public final class MainActivity extends Activity {
                 JSONObject child = children.optJSONObject(i);
                 if (child == null) continue;
                 View view = render(child);
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    type.equals("row") ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, type.equals("row") ? 1 : 0);
+                LinearLayout.LayoutParams params;
+                if (type.equals("row")) {
+                    JSONObject childStyle = child.optJSONObject("style");
+                    String width = childStyle == null ? "auto" : childStyle.optString("width", "auto");
+                    boolean flex = width.startsWith("flex:");
+                    params = new LinearLayout.LayoutParams(flex ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, flex ? 1 : 0);
+                } else if (type.equals("column") && hasList(child)) {
+                    // Give the conversation/list area the remaining height so
+                    // headers and the composer remain visible on small screens.
+                    params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+                } else {
+                    params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                }
                 layout.addView(view, params);
             }
             if (type.equals("list")) {
@@ -202,6 +213,16 @@ public final class MainActivity extends Activity {
         else if (type.equals("divider")) text.setText("────────");
         text.setPadding(dp(4), dp(4), dp(4), dp(4));
         return text;
+    }
+
+    private boolean hasList(JSONObject node) {
+        if ("list".equals(node.optString("type"))) return true;
+        JSONArray children = node.optJSONArray("children");
+        if (children != null) for (int i = 0; i < children.length(); i++) {
+            JSONObject child = children.optJSONObject(i);
+            if (child != null && hasList(child)) return true;
+        }
+        return false;
     }
 
     private int dp(int value) { return (int)(value * getResources().getDisplayMetrics().density + 0.5f); }
