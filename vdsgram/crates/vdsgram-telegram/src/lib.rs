@@ -20,6 +20,7 @@ use tokio::task::JoinHandle;
 
 pub mod ui;
 mod messages;
+mod sponsored;
 mod updates;
 pub use updates::StreamEvent;
 pub use messages::History;
