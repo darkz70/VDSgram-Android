@@ -19,6 +19,8 @@ pub use grammers_client::{message::Message, peer::{Dialog, Peer}};
 use tokio::task::JoinHandle;
 
 mod messages;
+mod updates;
+pub use updates::StreamEvent;
 pub use messages::History;
 
 /// Connection settings. The session file must not be shared with another
@@ -89,9 +91,9 @@ pub struct Telegram {
     api_hash: String,
     challenge: Option<Challenge>,
     runner: JoinHandle<()>,
-    // Hold the receiver open even before a consumer is installed. The next
-    // integration step will attach an UpdateStream to it after login.
-    _updates: tokio::sync::mpsc::UnboundedReceiver<grammers_session::updates::UpdatesLike>,
+    raw_updates: Option<tokio::sync::mpsc::UnboundedReceiver<grammers_session::updates::UpdatesLike>>,
+    updates: Option<Arc<updates::EventBuffer<grammers_client::update::Update>>>,
+    updates_task: Option<JoinHandle<()>>,
 }
 
 impl Telegram {
@@ -118,7 +120,9 @@ impl Telegram {
             api_hash: settings.api_hash,
             challenge: None,
             runner: tokio::spawn(runner.run()),
-            _updates: updates,
+            raw_updates: Some(updates),
+            updates: None,
+            updates_task: None,
         })
     }
 
@@ -194,6 +198,7 @@ impl Telegram {
 
 impl Drop for Telegram {
     fn drop(&mut self) {
+        if let Some(task) = self.updates_task.take() { task.abort(); }
         self.client.disconnect();
         self.runner.abort();
     }
@@ -239,6 +244,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        assert!(matches!(tg.next_update().await, Err(Error::State(_))));
         assert!(matches!(tg.submit_code("123").await, Err(Error::State(_))));
         assert!(matches!(tg.submit_password("test").await, Err(Error::State(_))));
         assert!(matches!(tg.request_code(" ").await, Err(Error::Configuration(_))));
