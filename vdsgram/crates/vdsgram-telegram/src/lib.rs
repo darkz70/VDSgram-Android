@@ -137,6 +137,15 @@ impl Telegram {
         account(&user)
     }
 
+    /// Revoke this session at Telegram. This consumes and disconnects the
+    /// client; the caller must remove its local session file only after the
+    /// runtime has shut down. A network error or timeout leaves the result
+    /// uncertain, so callers must not assume that the account was signed out.
+    pub async fn log_out(self) -> Result<(), Error> {
+        self.client.sign_out().await.map_err(|e| Error::Network(e.to_string()))?;
+        Ok(())
+    }
+
     /// Request a login code. This is an explicit account operation, not a
     /// connectivity check. Starting another request invalidates the old one.
     pub async fn request_code(&mut self, phone: &str) -> Result<(), Error> {

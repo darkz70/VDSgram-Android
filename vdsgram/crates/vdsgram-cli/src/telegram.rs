@@ -82,14 +82,26 @@ pub fn run(config: &Config, command: &Command) -> Result<(), String> {
         return Err("tg auth requires an interactive terminal".into());
     }
     let directory = config.data_dir.as_ref().ok_or("no session directory configured")?;
+    let session_path = directory.join("grammers.session");
+    if !matches!(command, Command::TgAuth) && !session_path.is_file() {
+        return Err("No grammers session. Run `vdsgram tg auth` first.".into());
+    }
+    if matches!(command, Command::TgLogOut) {
+        if !io::stdin().is_terminal() {
+            return Err("tg logout requires an interactive terminal".into());
+        }
+        if prompt("Revoke this Telegram session and delete its local data? Type yes to confirm: ")? != "yes" {
+            return Err("Logout cancelled; session was not changed.".into());
+        }
+    }
     let settings = Settings {
         api_id: config.api_id,
         api_hash: config.api_hash.clone(),
-        session_path: directory.join("grammers.session"),
+        session_path: session_path.clone(),
     };
     let timeout = Duration::from_millis(config.timeout_ms);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         let mut telegram = Telegram::open(settings).await.map_err(|e| e.to_string())?;
         let authorized = request(timeout, telegram.is_authorized()).await?;
         if matches!(command, Command::TgAuth) {
@@ -132,6 +144,15 @@ pub fn run(config: &Config, command: &Command) -> Result<(), String> {
         }
         if !authorized { return Err("Not signed in. Run `vdsgram tg auth` first.".into()); }
         match command {
+            Command::TgLogOut => {
+                request(timeout, telegram.log_out()).await?;
+            }
+            Command::TgRead { peer } => {
+                let id = peer_id(*peer)?;
+                if id.kind() == PeerKind::Channel { return Err("Channels and supergroups are not supported yet".into()); }
+                request(timeout, telegram.read_history(id, 0)).await?;
+                println!("Marked {} as read.", display_peer(id));
+            }
             Command::TgChats => {
                 let dialogs = request(timeout, telegram.dialogs(100)).await?;
                 // Both broadcast channels and channel-backed supergroups are
@@ -183,7 +204,35 @@ pub fn run(config: &Config, command: &Command) -> Result<(), String> {
             _ => return Err("unsupported grammers command".into()),
         }
         Ok(())
-    })
+    });
+    // SQLite and the pool must be closed before removing the local database.
+    drop(runtime);
+    result?;
+    if matches!(command, Command::TgLogOut) {
+        remove_session_files(&session_path)?;
+        println!("Signed out and removed the local grammers session.");
+    }
+    Ok(())
+}
+
+fn remove_session_files(session_path: &std::path::Path) -> Result<(), String> {
+    // SQLite sidecars can contain account data. Only remove the files in this
+    // session's exact namespace; the legacy backend has a separate store.
+    let mut paths = Vec::new();
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut path = session_path.as_os_str().to_os_string();
+        path.push(suffix);
+        paths.push(std::path::PathBuf::from(path));
+    }
+    paths.push(session_path.to_path_buf());
+    for path in paths {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {},
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(format!("Signed out, but could not remove local session data: {e}")),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -193,6 +242,26 @@ mod tests {
     #[test]
     fn strips_terminal_controls() {
         assert_eq!(safe("hello\u{1b}[2J\nworld\r"), "hello[2J\nworld");
+    }
+
+    #[test]
+    fn cleanup_removes_only_the_grammers_session() {
+        let dir = std::env::temp_dir().join(format!("vdsgram-cleanup-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = dir.join("grammers.session");
+        for name in ["grammers.session", "grammers.session-wal", "grammers.session-shm", "grammers.session-journal", "legacy.key"] {
+            std::fs::write(dir.join(name), b"test").unwrap();
+        }
+        remove_session_files(&session).unwrap();
+        assert!(!session.exists());
+        assert!(!dir.join("grammers.session-wal").exists());
+        assert!(!dir.join("grammers.session-shm").exists());
+        assert!(!dir.join("grammers.session-journal").exists());
+        assert!(dir.join("legacy.key").exists());
+        // Cleanup is safe to retry.
+        remove_session_files(&session).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

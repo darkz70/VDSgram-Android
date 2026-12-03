@@ -15,6 +15,8 @@ commands:
   tg auth              sign in using the new grammers session
   tg chats             list private and basic group chats using grammers
   tg watch             watch new and changed messages using grammers
+  tg read <peer>       mark a private/basic group chat as read
+  tg logout            revoke the grammers session (requires confirmation)
   tg history <peer>    show recent messages using grammers
   tg send <peer> <text>  send text using grammers
   auth                 sign in: phone number, code, and a name for a new account
@@ -54,6 +56,8 @@ pub enum Command {
     TgAuth,
     TgChats,
     TgWatch,
+    TgRead { peer: PeerId },
+    TgLogOut,
     TgHistory { peer: PeerId },
     TgSend { peer: PeerId, text: String },
     Chats,
@@ -143,6 +147,8 @@ impl Options {
                 Some("auth") if positional.len() == 2 => Command::TgAuth,
                 Some("chats") if positional.len() == 2 => Command::TgChats,
                 Some("watch") if positional.len() == 2 => Command::TgWatch,
+                Some("logout") if positional.len() == 2 => Command::TgLogOut,
+                Some("read") if positional.len() == 3 => Command::TgRead { peer: peer(&positional[2])? },
                 Some("history") if positional.len() == 3 => Command::TgHistory { peer: peer(&positional[2])? },
                 Some("send") if positional.len() >= 4 => {
                     let peer = peer(&positional[2])?;
@@ -150,7 +156,7 @@ impl Options {
                     if text.trim().is_empty() { return Err("tg send needs a text".into()); }
                     Command::TgSend { peer, text }
                 }
-                _ => return Err("usage: tg auth | tg chats | tg watch | tg history <peer> | tg send <peer> <text>".into()),
+                _ => return Err("usage: tg auth | tg chats | tg watch | tg history <peer> | tg send <peer> <text> | tg read <peer> | tg logout".into()),
             },
             Some("chats") => Command::Chats,
             Some("logout") => Command::LogOut,
