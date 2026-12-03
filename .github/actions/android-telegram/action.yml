@@ -1,0 +1,27 @@
+name: Android SDK for the stock Telegram client
+description: >
+  Installs the SDK pieces the stock client needs and prepares the working
+  copy for its native build. All paths are
+  submodule checkouts; the prebuilt static libraries they produce at the
+  repository's own `jni/prebuild/lib` directory are kept as they are. The
+  Android NDK that the official image ships is reused, so no new dependency
+  is introduced.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the SDK packages
+      shell: bash
+      run: |
+        sdkmanager --install \\
+          "platforms;android-36" \\
+          "build-tools;36.0.0" \\
+          "cmake;3.22.1" >/dev/null
+        echo "ANDROID_CMAKE=$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_ENV"
+        echo "ANDROID_TOOLS=$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_ENV"
+
+    - name: Check out the submodules
+      shell: bash
+      # `--depth=1` keeps the clone small; the client only needs the sources
+      # at the recorded commits.
+      run: git submodule update --init --depth=1 --recursive

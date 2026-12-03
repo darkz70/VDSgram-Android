@@ -1,4 +1,7 @@
+// An empty Android project. It lets the GitHub Actions image configure the
+// Android SDK and NDK before the stock Telegram client is built from the
+// repository root; it publishes no application of its own.
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-rootProject.name = 'VDSgramLite'
+rootProject.name = 'VDSgramToolchain'
 include ':app'

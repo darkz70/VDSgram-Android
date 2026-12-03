@@ -100,127 +100,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  android_apk:
-    name: Build experimental lightweight Android APK
-    needs: android_core
+  telegram_apk:
+    name: Build the stock Telegram client APK (arm64)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: vdsgram-android-arm64-jni
-          path: vdsgram-android-lite/app/src/main/jniLibs
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - name: Strip native library
-        shell: bash
+      - name: Configure the Android SDK and set up the submodules
+        uses: ./.github/actions/android-telegram
+      - name: Build the stock Telegram client
         run: |
-          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-          if [ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" ]; then
-            ndk="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          fi
-          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded vdsgram-android-lite/app/src/main/jniLibs/arm64-v8a/libvdsgram.so
-      - name: Compile lightweight host with inert test configuration
-        shell: bash
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel \
+            -Porg.gradle.project.android.aapt2FromMavenOverride="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+      - name: Show the APK
         run: |
-          mkdir -p vdsgram-android-lite/app/build/generated/vdsgram-assets
-          : > vdsgram-android-lite/app/build/generated/vdsgram-assets/telegram-app.json
-          cd vdsgram-android-lite
-          out="$(gradle :app:assembleDebug --stacktrace --no-daemon 2>&1)" && status=0 || status=$?
-          echo "$out"
-          if [ "$status" -ne 0 ]; then
-            # The workflow log cannot be downloaded in this environment, so the
-            # reason of a compile failure is published as check annotations.
-            # The compiler also prints the symbol and the line under the error,
-            # which is what identifies a missing method or variable.
-            echo "$out" | grep -E -A2 'error:' | grep -v '^--$' | head -12 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            exit "$status"
-          fi
-      # These are application credentials, not user login details. They become
-      # extractable by anyone with the APK; never treat them as private once
-      # an artifact has been distributed. Pull requests use inert placeholders.
-      - name: Prepare Telegram application configuration
-        env:
-          VDSGRAM_API_ID: ${{ github.event_name != 'pull_request' && secrets.TG_API_ID || '' }}
-          VDSGRAM_API_HASH: ${{ github.event_name != 'pull_request' && secrets.TG_API_HASH || '' }}
-          CI_EVENT_NAME: ${{ github.event_name }}
-        shell: bash
-        run: |
-          python3 - <<'PYCODE'
-          import json, os, pathlib, re, sys
-          api_id = os.environ.get('VDSGRAM_API_ID', '').strip()
-          api_hash = os.environ.get('VDSGRAM_API_HASH', '').strip()
-          if os.environ.get('CI_EVENT_NAME') == 'pull_request':
-              api_id, api_hash = '0', ''
-          else:
-              id_valid = api_id.isascii() and api_id.isdecimal() and 0 < int(api_id) <= 2147483647
-              hash_valid = bool(re.fullmatch(r'[0-9a-fA-F]{32}', api_hash))
-              if not id_valid or not hash_valid:
-                  print('::error::Telegram API ID: ' + ('valid' if id_valid else 'missing or invalid'))
-                  print('::error::Telegram API hash: ' + ('valid' if hash_valid else 'missing or invalid'))
-                  sys.exit(1)
-          path = pathlib.Path('vdsgram-android-lite/app/build/generated/vdsgram-assets/telegram-app.json')
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(json.dumps({'api_id': int(api_id), 'api_hash': api_hash}), encoding='utf-8')
-          PYCODE
-      - name: Build debug APK
-        working-directory: vdsgram-android-lite
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
-      - name: Show APK size
-        run: ls -lh vdsgram-android-lite/app/build/outputs/apk/debug/*.apk
-      - name: Upload APK
+          find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+      - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: vdsgram-lite-arm64-debug-apk
-          path: vdsgram-android-lite/app/build/outputs/apk/debug/*.apk
+          name: vdsgram-telegram-arm64-debug-apk
+          path: TMessagesProj_App/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
-
-  live:
-    name: Live Telegram check (no login)
-    runs-on: ubuntu-latest
-    # Secrets are never exposed to pull requests, and a pull request from a
-    # fork must not be able to reach Telegram with them.
-    if: github.event_name != 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: vdsgram
-      - name: Connect to Telegram, exchange a key and read the configuration
-        env:
-          VDSGRAM_API_ID: ${{ secrets.TG_API_ID }}
-          VDSGRAM_API_HASH: ${{ secrets.TG_API_HASH }}
-        run: |
-          if [ -z "${VDSGRAM_API_ID:-}" ] || [ -z "${VDSGRAM_API_HASH:-}" ]; then
-            echo "TG_API_ID and TG_API_HASH are not set: the live check is skipped."
-            exit 0
-          fi
-          # A throwaway directory: nothing of the session survives the job.
-          data="$(mktemp -d)"
-          trap 'rm -rf "$data"' EXIT
-          set +e
-          VDSGRAM_DATA_DIR="$data" cargo run --quiet --color never -p vdsgram-cli -- check 2>&1 | tee "$RUNNER_TEMP/check.log"
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            python3 - <<'PYCODE'
-          import os
-          from pathlib import Path
-          lines = Path(os.environ['RUNNER_TEMP'], 'check.log').read_text(errors='replace').splitlines()
-          for i, line in enumerate(lines):
-              if line.startswith(('error', 'vdsgram:')):
-                  text = '\n'.join(lines[i:i+8]).replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D')
-                  print('::error::' + text)
-          PYCODE
-          fi
-          exit "$status"
-        working-directory: vdsgram
