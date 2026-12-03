@@ -286,7 +286,15 @@ public class ConnectionsManager extends BaseController {
                     }
                     // The engine answers with the serialized TL object; the
                     // client parses it exactly as a network answer.
-                    NativeByteBuffer buffer = new NativeByteBuffer(body.length);
+                    NativeByteBuffer buffer;
+                    try {
+                        buffer = new NativeByteBuffer(body.length);
+                    } catch (Exception error) {
+                        onRequestComplete(currentAccount, token, 0, errorCode == 0 ? -2000 : errorCode,
+                                errorText != null ? errorText : "Cannot allocate a response buffer", 0,
+                                System.currentTimeMillis(), 0, 0);
+                        return;
+                    }
                     buffer.writeBytes(body);
                     buffer.position(0);
                     onRequestComplete(currentAccount, token, buffer.address, 0, null, 0,
