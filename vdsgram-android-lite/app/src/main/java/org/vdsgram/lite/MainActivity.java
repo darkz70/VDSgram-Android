@@ -187,6 +187,7 @@ public final class MainActivity extends Activity {
             screen = nextScreen;
             openedChat = "chat".equals(nextScreen);
             View root = buildRoot(view, enteringChat);
+            setContentView(root);
             if (focusedId != null) {
                 View replacement = root.findViewWithTag(focusedId);
                 if (replacement instanceof EditText) {
@@ -278,7 +279,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private TextView chatHeader(String title, String subtitle) {
+    private View chatHeader(String title, String subtitle) {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
