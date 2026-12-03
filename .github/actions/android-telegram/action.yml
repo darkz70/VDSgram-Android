@@ -35,6 +35,12 @@ runs:
         echo "ANDROID_CMAKE=$sdk/cmake/3.22.1/bin" >> "$GITHUB_ENV"
         echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
 
+    - name: Replace the deprecated Gradle flag
+      shell: bash
+      # `android.defaults.buildfeatures.buildconfig` was removed in AGP 9. The
+      # library module already enables `buildConfig` itself.
+      run: sed -i '/android.defaults.buildfeatures.buildconfig/d' gradle.properties
+
     - name: Check out the submodules
       shell: bash
       run: |
