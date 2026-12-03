@@ -109,10 +109,19 @@ jobs:
       - name: Configure the Android SDK and set up the submodules
         uses: ./.github/actions/android-telegram
       - name: Build the stock Telegram client
+        shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel \
-            -Porg.gradle.project.android.aapt2FromMavenOverride="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          out="$(./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel 2>&1)" && status=0 || status=$?
+          echo "$out"
+          if [ "$status" -ne 0 ]; then
+            # The workflow log cannot be downloaded in this environment, so the
+            # reason of the failure is published as check annotations.
+            echo "$out" | grep -E -A3 'What went wrong|error:|Execution failed' | head -30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
       - name: Show the APK
         run: |
           find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
