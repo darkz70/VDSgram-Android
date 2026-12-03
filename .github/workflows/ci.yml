@@ -46,6 +46,49 @@ jobs:
         run: cargo test --workspace
         working-directory: vdsgram
 
+  android_core:
+    name: Cross-compile grammers core for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vdsgram
+      - name: Build Android ARM64 library
+        shell: bash
+        working-directory: vdsgram
+        run: |
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+            ndk="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -x "$bin/aarch64-linux-android24-clang" ]; then
+            echo "::error::Android NDK with an ARM64 clang linker was not found"
+            exit 1
+          fi
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android24-clang"
+          set +e
+          cargo build --color never -p vdsgram-telegram --target aarch64-linux-android 2>&1 | tee "$RUNNER_TEMP/android.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          lines = Path(os.environ['RUNNER_TEMP'], 'android.log').read_text(errors='replace').splitlines()
+          for line in lines[-50:]:
+              if line.strip():
+                  print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+          PYCODE
+          fi
+          exit "$status"
+
   live:
     name: Live Telegram check (no login)
     runs-on: ubuntu-latest
