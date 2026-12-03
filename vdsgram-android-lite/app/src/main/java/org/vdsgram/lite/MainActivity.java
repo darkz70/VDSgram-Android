@@ -182,7 +182,7 @@ public final class MainActivity extends Activity {
             String focusedValue = focusedId == null ? null : ((EditText) focused).getText().toString();
             int cursor = focusedId == null ? 0 : ((EditText) focused).getSelectionStart();
             JSONObject view = new JSONObject(json);
-            String nextScreen = isChatView(view) ? "chat" : (hasId(view, "phone") || hasId(view, "code") || hasId(view, "password") || hasId(view, "first_name") ? "auth" : (hasId(view, "search") ? "chats" : "other"));
+            String nextScreen = hasId(view, "composer") ? "chat" : (hasId(view, "phone") || hasId(view, "code") || hasId(view, "password") || hasId(view, "first_name") ? "auth" : (hasId(view, "search") ? "chats" : "other"));
             boolean enteringChat = "chat".equals(nextScreen) && !openedChat;
             screen = nextScreen;
             openedChat = "chat".equals(nextScreen);
