@@ -109,6 +109,7 @@ jobs:
       - name: Configure the Android SDK and set up the submodules
         uses: ./.github/actions/android-telegram
       - name: Build the stock Telegram client
+        id: build
         shell: bash
         run: |
           chmod +x gradlew
@@ -120,6 +121,8 @@ jobs:
             echo "$out" | grep -E -A6 'What went wrong|A problem occurred|error:' | grep -v '^--$' | grep -v 'at org\.' | head -60 | while IFS= read -r line; do
               echo "::error::$line"
             done
+            echo ">>> Context after '* What went wrong:'"
+            echo "$out" | sed -n "/\* What went wrong:/,/^\* Try:/p" | head -20
             exit "$status"
           fi
       - name: Show the APK
