@@ -100,12 +100,58 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  engine_android:
+    name: Cross-compile the Rust engine (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vdsgram-engine -> target
+      - name: Install the Android target linker
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Build the engine
+        shell: bash
+        working-directory: vdsgram-engine
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
+          cargo build --release --target aarch64-linux-android --color never 2>&1 | tee "$RUNNER_TEMP/engine.log" || {
+            grep -E -A3 'error(\[|:)' "$RUNNER_TEMP/engine.log" | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          }
+      - name: Prepare the library
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine/arm64-v8a"
+          cp vdsgram-engine/target/aarch64-linux-android/release/libvdsgram_engine.so \
+             "$RUNNER_TEMP/engine/arm64-v8a/libvdsgram_engine.so"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vdsgram-engine-arm64
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error
+          retention-days: 14
+
   telegram_apk:
     name: Build the stock Telegram client APK (arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    needs: engine_android
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vdsgram-engine-arm64
+          path: vdsgram-engine-libs
       - name: Configure the Android SDK and set up the submodules
         uses: ./.github/actions/android-telegram
       - name: Build the stock Telegram client
@@ -128,9 +174,33 @@ jobs:
             echo "$out" | tail -25
             exit "$status"
           fi
+      - name: Build the variant with the Rust engine
+        shell: bash
+        run: |
+          mkdir -p TMessagesProj/src/main/jniLibs/arm64-v8a
+          cp vdsgram-engine-libs/arm64-v8a/libvdsgram_engine.so TMessagesProj/src/main/jniLibs/arm64-v8a/
+          out="$(./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel --console=plain 2>&1)" && status=0 || status=$?
+          echo "$out"
+          if [ "$status" -ne 0 ]; then
+            echo "$out" | grep -E -A6 'What went wrong|A problem occurred|error:' | grep -v '^--$' | grep -v 'at org\.' | head -60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
+          mkdir -p "$RUNNER_TEMP/rust-apk"
+          find TMessagesProj_App/build/outputs/apk -name '*.apk' -newer TMessagesProj/src/main/jniLibs/arm64-v8a/libvdsgram_engine.so \
+            -exec cp {} "$RUNNER_TEMP/rust-apk/vdsgram-rust-engine.apk" \;
+          ls -lh "$RUNNER_TEMP/rust-apk" || true
       - name: Show the APK
         run: |
           find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+      - name: Upload the Rust-engine APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vdsgram-telegram-rust-engine-arm64-debug-apk
+          path: ${{ runner.temp }}/rust-apk/*.apk
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
