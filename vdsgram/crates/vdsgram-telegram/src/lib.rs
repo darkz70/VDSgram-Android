@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use grammers_client::client::{LoginToken, PasswordToken};
 use grammers_client::{Client, SenderPool, SignInError};
-use grammers_mtsender::SenderPoolHandle;
+use grammers_client::sender::SenderPoolHandle;
 use grammers_session::storages::SqliteSession;
 pub use grammers_session::types::{PeerId, PeerKind, PeerRef};
 pub use grammers_client::{message::Message, peer::{Dialog, Peer}};
