@@ -14,7 +14,12 @@ use std::sync::Arc;
 use grammers_client::client::{LoginToken, PasswordToken};
 use grammers_client::{Client, SenderPool, SignInError};
 use grammers_session::storages::SqliteSession;
+pub use grammers_session::types::{PeerId, PeerKind, PeerRef};
+pub use grammers_client::{message::Message, peer::{Dialog, Peer}};
 use tokio::task::JoinHandle;
+
+mod messages;
+pub use messages::History;
 
 /// Connection settings. The session file must not be shared with another
 /// running client. Credentials are never printed by this type.
@@ -80,6 +85,7 @@ enum Challenge {
 /// Owns the Telegram connection and its in-progress login challenge.
 pub struct Telegram {
     client: Client,
+    session: Arc<SqliteSession>,
     api_hash: String,
     challenge: Option<Challenge>,
     runner: JoinHandle<()>,
@@ -104,10 +110,11 @@ impl Telegram {
         protect_session_file(&settings.session_path)?;
         let session = Arc::new(SqliteSession::open(&settings.session_path).await
             .map_err(|e| Error::Session(e.to_string()))?);
-        let SenderPool { runner, handle, updates } = SenderPool::new(session, settings.api_id);
+        let SenderPool { runner, handle, updates } = SenderPool::new(session.clone(), settings.api_id);
         let client = Client::new(handle);
         Ok(Self {
             client,
+            session,
             api_hash: settings.api_hash,
             challenge: None,
             runner: tokio::spawn(runner.run()),
