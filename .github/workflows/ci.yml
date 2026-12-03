@@ -137,7 +137,9 @@ jobs:
           if [ "$status" -ne 0 ]; then
             # The workflow log cannot be downloaded in this environment, so the
             # reason of a compile failure is published as check annotations.
-            echo "$out" | grep -E 'error:|What went wrong|Execution failed|FAILURE:' | head -5 | while IFS= read -r line; do
+            # The compiler also prints the symbol and the line under the error,
+            # which is what identifies a missing method or variable.
+            echo "$out" | grep -E -A2 'error:' | grep -v '^--$' | head -12 | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit "$status"
