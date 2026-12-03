@@ -1,0 +1,12 @@
+[package]
+name = "vdsgram-api"
+description = "Generated Telegram API types (constructors, abstract types and requests) for VDSgram"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vdsgram-tl = { path = "../vdsgram-tl" }

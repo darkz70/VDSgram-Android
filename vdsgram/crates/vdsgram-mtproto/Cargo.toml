@@ -1,0 +1,13 @@
+[package]
+name = "vdsgram-mtproto"
+description = "MTProto 2.0 for VDSgram: key exchange, message encryption, containers, salts and acknowledgements"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vdsgram-crypto = { path = "../vdsgram-crypto" }
+vdsgram-tl = { path = "../vdsgram-tl" }

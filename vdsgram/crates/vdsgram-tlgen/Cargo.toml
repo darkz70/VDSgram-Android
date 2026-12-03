@@ -1,0 +1,16 @@
+[package]
+name = "vdsgram-tlgen"
+description = "Code generator that turns the Telegram TL schema into Rust for VDSgram"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "vdsgram-tlgen"
+path = "src/main.rs"
+
+[dependencies]
+vdsgram-crypto = { path = "../vdsgram-crypto" }
