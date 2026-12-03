@@ -142,9 +142,13 @@ jobs:
           api_hash = os.environ.get('VDSGRAM_API_HASH', '').strip()
           if os.environ.get('CI_EVENT_NAME') == 'pull_request':
               api_id, api_hash = '0', ''
-          elif not api_id.isascii() or not api_id.isdecimal() or not 0 < int(api_id) <= 2147483647 or not re.fullmatch(r'[0-9a-fA-F]{32}', api_hash):
-              print('::error::Telegram application secrets are missing or invalid; no APK was produced.')
-              sys.exit(1)
+          else:
+              id_valid = api_id.isascii() and api_id.isdecimal() and 0 < int(api_id) <= 2147483647
+              hash_valid = bool(re.fullmatch(r'[0-9a-fA-F]{32}', api_hash))
+              if not id_valid or not hash_valid:
+                  print('::error::Telegram API ID: ' + ('valid' if id_valid else 'missing or invalid'))
+                  print('::error::Telegram API hash: ' + ('valid' if hash_valid else 'missing or invalid'))
+                  sys.exit(1)
           path = pathlib.Path('vdsgram-android-lite/app/build/generated/vdsgram-assets/telegram-app.json')
           path.parent.mkdir(parents=True, exist_ok=True)
           path.write_text(json.dumps({'api_id': int(api_id), 'api_hash': api_hash}), encoding='utf-8')
