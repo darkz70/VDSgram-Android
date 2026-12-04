@@ -185,11 +185,19 @@ jobs:
             echo "$out" | tail -25
             exit "$status"
           fi
+      - name: Keep the stock APK
+        shell: bash
+        run: |
+          # The engine variant below writes into the same Gradle output folder.
+          mkdir -p "$RUNNER_TEMP/stock-apk"
+          find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec cp {} "$RUNNER_TEMP/stock-apk/vdsgram-stock.apk" \;
+          ls -lh "$RUNNER_TEMP/stock-apk"
       - name: Build the variant with the Rust engine
         shell: bash
         run: |
           mkdir -p TMessagesProj/src/main/jniLibs/arm64-v8a
           cp vdsgram-engine-libs/arm64-v8a/libvdsgram_engine.so TMessagesProj/src/main/jniLibs/arm64-v8a/
+          rm -rf TMessagesProj_App/build/outputs/apk
           out="$(./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-daemon --parallel --console=plain 2>&1)" && status=0 || status=$?
           echo "$out"
           if [ "$status" -ne 0 ]; then
@@ -199,12 +207,11 @@ jobs:
             exit "$status"
           fi
           mkdir -p "$RUNNER_TEMP/rust-apk"
-          find TMessagesProj_App/build/outputs/apk -name '*.apk' -newer TMessagesProj/src/main/jniLibs/arm64-v8a/libvdsgram_engine.so \
-            -exec cp {} "$RUNNER_TEMP/rust-apk/vdsgram-rust-engine.apk" \;
-          ls -lh "$RUNNER_TEMP/rust-apk" || true
-      - name: Show the APK
-        run: |
-          find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+          find TMessagesProj_App/build/outputs/apk -name '*.apk' -exec cp {} "$RUNNER_TEMP/rust-apk/vdsgram-rust-engine.apk" \;
+          # The engine library must really be inside this APK.
+          unzip -l "$RUNNER_TEMP/rust-apk/vdsgram-rust-engine.apk" | grep -q 'lib/arm64-v8a/libvdsgram_engine.so' \
+            || { echo "::error::the engine library is not packaged in the APK"; exit 1; }
+          ls -lh "$RUNNER_TEMP/rust-apk"
       - name: Upload the Rust-engine APK
         uses: actions/upload-artifact@v4
         with:
@@ -212,10 +219,10 @@ jobs:
           path: ${{ runner.temp }}/rust-apk/*.apk
           if-no-files-found: warn
           retention-days: 14
-      - name: Upload the APK
+      - name: Upload the stock APK
         uses: actions/upload-artifact@v4
         with:
           name: vdsgram-telegram-arm64-debug-apk
-          path: TMessagesProj_App/build/outputs/apk/**/*.apk
+          path: ${{ runner.temp }}/stock-apk/*.apk
           if-no-files-found: error
           retention-days: 14
