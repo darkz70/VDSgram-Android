@@ -105,14 +105,14 @@ fn read_datacenter(cursor: &mut Cursor) -> Option<(u32, [u8; 256])> {
     if version >= 6 {
         cursor.boolean()?; // CDN datacenter
     }
-    let key = match cursor.byte_array()? {
-        Some(bytes) if bytes.len() == 256 => {
-            let mut key = [0u8; 256];
-            key.copy_from_slice(bytes);
-            key
-        }
-        _ => return None,
-    };
+    // The key is a raw int32 length followed by the raw bytes, not a TL
+    // byte array: `Datacenter::serializeToStream` writes it that way.
+    let length = cursor.int32()?;
+    if length != 256 {
+        return None;
+    }
+    let mut key = [0u8; 256];
+    key.copy_from_slice(cursor.take(256)?);
     Some((dc_id, key))
 }
 
@@ -161,6 +161,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// A length-prefixed byte array with 4-byte padding; `None` is an empty one.
+    #[allow(dead_code)]
     fn byte_array(&mut self) -> Option<Option<Vec<u8>>> {
         let first = *self.take(1)?.first()?;
         let (length, prefix) = if first < 254 {
@@ -242,7 +243,10 @@ mod tests {
             }
             write_bool(&mut out, false);
             match key {
-                Some(key) => write_byte_array(&mut out, key),
+                Some(key) => {
+                    write_int32(&mut out, key.len() as i32);
+                    out.extend_from_slice(key);
+                }
                 None => write_int32(&mut out, 0),
             }
             write_int64(&mut out, 0);

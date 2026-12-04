@@ -149,12 +149,13 @@ impl RawSession {
         if self.has_auth_key() {
             return Ok(());
         }
-        let Some(mut option) = self.session.dc_option(dc_id) else {
-            return Err(Error::State(format!("unknown datacenter {dc_id}")));
+        let mut option = match self.session.dc_option(dc_id) {
+            Ok(Some(option)) => option,
+            _ => return Err(Error::State(format!("unknown datacenter {dc_id}"))),
         };
         option.auth_key = Some(auth_key);
-        self.session.set_dc_option(&option).await;
-        self.session.set_home_dc_id(dc_id).await;
+        let _ = self.session.set_dc_option(&option).await;
+        let _ = self.session.set_home_dc_id(dc_id).await;
         Ok(())
     }
 
