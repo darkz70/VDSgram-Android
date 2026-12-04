@@ -113,15 +113,17 @@ impl Engine {
                     runtime.block_on(async move {
                         let mut tasks = JoinSet::new();
                         let mut rx = rx;
-                        if let Some(mut updates) = updates {
+                        // The update reader waits on the connection forever, so it
+                        // is stopped explicitly instead of being joined.
+                        let reader = updates.map(|mut updates| {
                             let callbacks = Arc::clone(&callbacks);
                             let session = Arc::clone(&session);
-                            tasks.spawn(async move {
+                            tokio::spawn(async move {
                                 while let Some(body) = session.next_update(&mut updates).await {
                                     callbacks.on_update(&body);
                                 }
-                            });
-                        }
+                            })
+                        });
                         loop {
                             tokio::select! {
                                 request = rx.recv() => {
@@ -134,6 +136,11 @@ impl Engine {
                                 }
                                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                             }
+                        }
+                        // The reader is stopped explicitly: it waits for the
+                        // connection, which must not hold the shutdown back.
+                        if let Some(reader) = reader {
+                            reader.abort();
                         }
                         // Answers already being written are still delivered: the
                         // callback copies the bytes before the task ends.
