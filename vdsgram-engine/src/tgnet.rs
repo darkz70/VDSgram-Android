@@ -64,17 +64,21 @@ pub fn read(data: &[u8]) -> Option<Account> {
     let count = cursor.int32()? as usize;
     let mut account = None;
     for _ in 0..count {
-        let datacenter = read_datacenter(&mut cursor)?;
-        if datacenter.0 == current_dc {
-            account = Some(datacenter);
+        let (dc_id, key) = read_datacenter(&mut cursor)?;
+        if dc_id == current_dc {
+            account = Some((dc_id, key));
         }
     }
-    let (dc_id, auth_key) = account?;
+    let (dc_id, Some(auth_key)) = account? else {
+        // The signed-in datacenter carries no key: the account is unusable.
+        return None;
+    };
     Some(Account { dc_id: dc_id as i32, auth_key })
 }
 
-/// One datacenter record; returns its identifier and its permanent key.
-fn read_datacenter(cursor: &mut Cursor) -> Option<(u32, [u8; 256])> {
+/// One datacenter record; returns its identifier and its permanent key, which
+/// only datacenters the user signed in on have.
+fn read_datacenter(cursor: &mut Cursor) -> Option<(u32, Option<[u8; 256]>)> {
     let version = cursor.int32()? as u32;
     if version < 2 || version > DATACENTER_MAX_VERSION {
         return None;
@@ -108,11 +112,16 @@ fn read_datacenter(cursor: &mut Cursor) -> Option<(u32, [u8; 256])> {
     // The key is a raw int32 length followed by the raw bytes, not a TL
     // byte array: `Datacenter::serializeToStream` writes it that way.
     let length = cursor.int32()?;
-    if length != 256 {
-        return None;
-    }
-    let mut key = [0u8; 256];
-    key.copy_from_slice(cursor.take(256)?);
+    let key = match length {
+        0 => None,
+        256 => {
+            let mut key = [0u8; 256];
+            key.copy_from_slice(cursor.take(256)?);
+            Some(key)
+        }
+        // A truncated or damaged key makes the rest of the file unreadable.
+        _ => return None,
+    };
     Some((dc_id, key))
 }
 
@@ -161,7 +170,6 @@ impl<'a> Cursor<'a> {
     }
 
     /// A length-prefixed byte array with 4-byte padding; `None` is an empty one.
-    #[allow(dead_code)]
     fn byte_array(&mut self) -> Option<Option<Vec<u8>>> {
         let first = *self.take(1)?.first()?;
         let (length, prefix) = if first < 254 {
@@ -273,8 +281,10 @@ mod tests {
     #[test]
     fn a_client_without_an_account_is_not_used() {
         let mut data = configuration(2, &[(2, Some([1u8; 256]))]);
-        // The "has an account" flag sits after version, blocked flag and language.
-        let flag = 4 + 4 + 4 + 1 + "en".len() + 2;
+        // The "has an account" flag sits after the version, the blocked flag and
+        // the language: the string "en" takes a length byte, two bytes and one
+        // padding byte, so the flag starts at 16.
+        let flag = 16;
         data[flag..flag + 4].copy_from_slice(&(0xbc79_9737u32 as i32).to_le_bytes());
         assert_eq!(read(&data), None, "no signed-in user");
     }
