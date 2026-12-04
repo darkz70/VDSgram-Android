@@ -154,7 +154,6 @@ fn skip_salts(cursor: &mut Cursor) -> Option<()> {
     }
     Some(())
 }
-}
 
 /// A little-endian reader of the stock engine's stream.
 struct Cursor<'a> {
