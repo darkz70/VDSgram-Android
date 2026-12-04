@@ -21,6 +21,10 @@ impl Callbacks for Recorder {
     fn on_state(&self, state: i32) {
         self.states.lock().unwrap().push(state);
     }
+
+    fn on_update(&self, body: &[u8]) {
+        assert!(body.len() >= 4, "an update container has a constructor");
+    }
 }
 
 fn settings(dir: &std::path::Path) -> Settings {

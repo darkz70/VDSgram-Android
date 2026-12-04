@@ -304,9 +304,35 @@ public class ConnectionsManager extends BaseController {
                     connectionState = state;
                     AccountInstance.getInstance(currentAccount).getNotificationCenter()
                             .postNotificationName(NotificationCenter.didUpdateConnectionState);
-                }));
+                }), this::onEngineUpdate);
         }
         init(SharedConfig.buildVersion(), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
+    }
+
+    /**
+     * An {@code updates} container from the engine. It is parsed with the
+     * client's own schema and handled exactly as one received by the stock
+     * engine; an object this layer cannot read is dropped, and the client's
+     * own {@code updates.getDifference} keeps its state correct.
+     */
+    private void onEngineUpdate(byte[] body) {
+        try {
+            final NativeByteBuffer buffer = new NativeByteBuffer(body.length);
+            buffer.writeBytes(body);
+            buffer.position(0);
+            final int constructor = buffer.readInt32(true);
+            final TLRPC.Updates message = TLRPC.Updates.TLdeserialize(buffer, constructor, true);
+            buffer.reuse();
+            if (message != null) {
+                KeepAliveJob.finishJob();
+                Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount)
+                        .getMessagesController().processUpdates(message, false));
+            } else if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("engine sent an update this layer cannot read");
+            }
+        } catch (Exception error) {
+            FileLog.e(error);
+        }
     }
 
     private String getRegId() {

@@ -4,8 +4,9 @@
 //! finds them without a registration call. A handle is a leaked
 //! `Arc<Engine>`; the host releases it with `nativeClose`.
 //!
-//! `nativeOpen` also receives the two callbacks of the host: a
-//! `RequestCallback` for answers and a `StateCallback` for connection changes.
+//! `nativeOpen` also receives the callbacks of the host: an
+//! `RequestCallback` for answers, a `StateCallback` for connection changes and
+//! an optional object with a `run(byte[])` method for update containers.
 
 use std::sync::Arc;
 
@@ -42,6 +43,7 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
     layer: jint,
     complete: JObject,
     state: JObject,
+    update: JObject,
 ) -> jlong {
     let Ok(hash) = env.get_string(&api_hash) else { return 0 };
     let hash: String = hash.into();
@@ -58,7 +60,8 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
     let (Some(complete), Some(state)) = (global(&mut env, &complete), global(&mut env, &state)) else {
         return 0;
     };
-    let callbacks = Arc::new(JavaCallbacks { vm, complete, state });
+    let update = if update.is_null() { None } else { global(&mut env, &update) };
+    let callbacks = Arc::new(JavaCallbacks { vm, complete, state, update });
     let settings = Settings {
         api_id,
         api_hash: hash,

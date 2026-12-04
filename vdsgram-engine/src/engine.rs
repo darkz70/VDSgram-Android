@@ -12,11 +12,11 @@
 //! which tells Telegram how to read that body without touching the connection
 //! handshake grammers performs.
 //!
-//! Update delivery is deliberately not implemented here. The stock client
-//! already diffs its state after a connection; the next step is to feed it the
-//! `updates` containers that grammers receives, which needs the client's own
-//! layer to match the container layer. Until then the engine refuses to pretend
-//! that it delivers updates.
+//! Updates are forwarded as the containers grammers receives. Their inner
+//! objects carry grammers' layer, which may differ from the host's schema: an
+//! object the host cannot read is dropped by its own parser, and the host's
+//! `updates.getDifference` remains the authority on state. Live delivery is
+//! therefore best-effort, while the account state stays correct.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -38,6 +38,8 @@ pub trait Callbacks: Send + Sync + 'static {
     fn on_complete(&self, token: i32, body: Option<Vec<u8>>, error: Option<(i32, String)>);
     /// The connection state changed; values are the host's own.
     fn on_state(&self, state: i32);
+    /// An `updates` container arrived over the connection.
+    fn on_update(&self, body: &[u8]);
 }
 
 /// A request waiting for its answer.
@@ -96,6 +98,9 @@ impl Engine {
             let _ = runtime.block_on(session.import_auth_key(account.dc_id, account.auth_key));
         }
         let (tx, rx) = mpsc::unbounded_channel::<Pending>();
+        // The update stream belongs to this session and is taken before the
+        // worker starts, so nothing else can claim it.
+        let updates = session.take_updates();
 
         let worker = {
             let callbacks = Arc::clone(&callbacks);
@@ -106,6 +111,15 @@ impl Engine {
                     runtime.block_on(async move {
                         let mut tasks = JoinSet::new();
                         let mut rx = rx;
+                        if let Some(mut updates) = updates {
+                            let callbacks = Arc::clone(&callbacks);
+                            let session = Arc::clone(&session);
+                            tasks.spawn(async move {
+                                while let Some(body) = session.next_update(&mut updates).await {
+                                    callbacks.on_update(&body);
+                                }
+                            });
+                        }
                         loop {
                             tokio::select! {
                                 request = rx.recv() => {
@@ -278,6 +292,7 @@ pub struct JavaCallbacks {
     pub vm: jni::JavaVM,
     pub complete: GlobalRef,
     pub state: GlobalRef,
+    pub update: Option<GlobalRef>,
 }
 
 impl Callbacks for JavaCallbacks {
@@ -323,5 +338,12 @@ impl Callbacks for JavaCallbacks {
     fn on_state(&self, state: i32) {
         let Ok(mut env) = self.vm.attach_current_thread() else { return };
         let _ = env.call_method(&self.state, "run", "(I)V", &[jni::objects::JValue::Int(state)]);
+    }
+
+    fn on_update(&self, body: &[u8]) {
+        let Some(update) = self.update.as_ref() else { return };
+        let Ok(mut env) = self.vm.attach_current_thread() else { return };
+        let Ok(array) = env.byte_array_from_slice(body) else { return };
+        let _ = env.call_method(update, "run", "([B)V", &[jni::objects::JValue::Object(&array)]);
     }
 }

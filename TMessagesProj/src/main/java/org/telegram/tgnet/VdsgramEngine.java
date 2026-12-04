@@ -32,6 +32,11 @@ public final class VdsgramEngine {
         void run(int state);
     }
 
+    /** `updates` containers as they arrive; runs on the engine's thread. */
+    public interface UpdateCallback {
+        void run(byte[] body);
+    }
+
     /**
      * True when the APK was built with the Rust engine. Without an opt-in the
      * stock native engine keeps carrying the traffic, so the client stays
@@ -72,11 +77,12 @@ public final class VdsgramEngine {
      * @return the session handle, or 0 when the configuration is not usable
      */
     public static long open(int account, int apiId, String apiHash, String dataDir, String stock,
-                            int layer, RequestCallback complete, StateCallback state) {
+                            int layer, RequestCallback complete, StateCallback state,
+                            UpdateCallback update) {
         if (!loaded) return 0;
         synchronized (LOCK) {
             if (handle != 0) return handle;
-            handle = nativeOpen(account, apiId, apiHash, dataDir, stock, layer, complete, state);
+            handle = nativeOpen(account, apiId, apiHash, dataDir, stock, layer, complete, state, update);
             return handle;
         }
     }
@@ -149,7 +155,7 @@ public final class VdsgramEngine {
 
     private static native long nativeOpen(int account, int apiId, String apiHash, String dataDir,
                                           String stock, int layer, RequestCallback complete,
-                                          StateCallback state);
+                                          StateCallback state, UpdateCallback update);
     private static native int nativeLayer(long handle);
     private static native boolean nativeHasAuthKey(long handle);
     private static native boolean nativeSend(long handle, int token, byte[] body);
