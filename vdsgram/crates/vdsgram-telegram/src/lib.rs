@@ -166,6 +166,24 @@ impl RawSession {
         self.updates.lock().ok().and_then(|mut slot| slot.take())
     }
 
+    /// The next container the server pushes over this connection, serialized
+    /// with grammers' own layer. A reconnection means a gap that the host
+    /// resolves with its own `updates.getDifference`, so the stream goes on.
+    pub async fn next_update(
+        &self,
+        stream: &mut tokio::sync::mpsc::UnboundedReceiver<grammers_session::updates::UpdatesLike>,
+    ) -> Option<Vec<u8>> {
+        use grammers_client::tl::Serializable as _;
+        loop {
+            match stream.recv().await? {
+                grammers_session::updates::UpdatesLike::Updates(updates) => {
+                    return Some(updates.to_bytes())
+                }
+                _ => continue,
+            }
+        }
+    }
+
     /// Stops the connection pool; the session file remains usable.
     pub fn shutdown(self) {
         self.handle.quit();
