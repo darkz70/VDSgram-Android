@@ -68,8 +68,26 @@ jobs:
           fi
           exit "$status"
       - name: Test the engine
-        run: cargo test
+        shell: bash
         working-directory: vdsgram-engine
+        run: |
+          set +e
+          cargo test --color never 2>&1 | tee "$RUNNER_TEMP/engine-run.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PYCODE'
+          import os, re
+          from pathlib import Path
+          lines = Path(os.environ['RUNNER_TEMP'], 'engine-run.log').read_text(errors='replace').splitlines()
+          keep = []
+          for line in lines:
+              if re.search(r'(^error|panicked at|^test .*\.\.\. FAILED|assertion|left:|right:|^---- )', line):
+                  keep.append(line)
+          for line in keep[:60]:
+              print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+          PYCODE
+          fi
+          exit "$status"
 
   android_core:
     name: Cross-compile Android JNI library
