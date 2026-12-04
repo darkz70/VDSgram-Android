@@ -1,11 +1,10 @@
 //! Unit tests that do not need a Telegram account.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use vdsgram_engine::engine::{parse_config, Callbacks, Engine, ERROR_GENERIC};
+use vdsgram_engine::engine::{describe, parse_config, wrap_in_layer, Callbacks, Engine, ERROR_GENERIC};
 
-use vdsgram_telegram::Settings;
+use vdsgram_telegram::{RawError, Settings};
 
 #[derive(Default)]
 struct Recorder {
@@ -16,9 +15,6 @@ struct Recorder {
 impl Callbacks for Recorder {
     fn on_complete(&self, token: i32, body: Option<Vec<u8>>, error: Option<(i32, String)>) {
         assert!(body.is_some() != error.is_some(), "exactly one of body or error");
-        if let Some((code, _)) = error {
-            assert_eq!(code, ERROR_GENERIC);
-        }
         self.done.lock().unwrap().push((token, body.is_some()));
     }
 
@@ -29,6 +25,13 @@ impl Callbacks for Recorder {
 
 fn settings(dir: &std::path::Path) -> Settings {
     Settings { api_id: 1, api_hash: String::new(), session_path: dir.join("engine.session") }
+}
+
+/// The client's own layer; the tests only need a plausible value.
+const LAYER: i32 = 235;
+
+fn start(dir: &std::path::Path, callbacks: Arc<Recorder>) -> Engine {
+    Engine::start(settings(dir), LAYER, callbacks).expect("start the engine")
 }
 
 fn temp_dir() -> std::path::PathBuf {
@@ -54,10 +57,28 @@ fn the_configuration_is_parsed_from_the_host_json() {
 }
 
 #[test]
+fn the_host_body_is_wrapped_in_its_own_layer() {
+    let body = [0x18, 0xd2, 0x76, 0x0e];
+    let wrapped = wrap_in_layer(&body, LAYER);
+    assert_eq!(wrapped.len(), body.len() + 8);
+    assert_eq!(&wrapped[..4], &0xda9b0d0du32.to_le_bytes(), "invokeWithLayer");
+    assert_eq!(&wrapped[4..8], &LAYER.to_le_bytes(), "the layer of the host");
+    assert_eq!(&wrapped[8..], &body, "the host body stays untouched");
+}
+
+#[test]
+fn server_errors_keep_their_code_and_name() {
+    let rpc = RawError::Rpc { code: 420, text: "FLOOD_WAIT_31".into() };
+    assert_eq!(describe(&rpc), (420, "FLOOD_WAIT_31".into()));
+    let network = RawError::Network("connection reset".into());
+    assert_eq!(describe(&network), (ERROR_GENERIC, "connection reset".into()));
+}
+
+#[test]
 fn a_new_engine_has_no_authorization_key() {
     let dir = temp_dir();
     let recorder = Arc::new(Recorder::default());
-    let engine = Engine::start(settings(&dir), recorder).expect("start the engine");
+    let engine = start(&dir, recorder);
     assert!(!engine.has_auth_key(), "a fresh session has no key yet");
     engine.close();
     let _ = std::fs::remove_dir_all(&dir);
@@ -66,9 +87,10 @@ fn a_new_engine_has_no_authorization_key() {
 #[test]
 fn message_identifiers_grow_and_stay_second_aligned() {
     let dir = temp_dir();
-    let engine = Engine::start(settings(&dir), Arc::new(Recorder::default())).expect("start");
+    let engine = start(&dir, Arc::new(Recorder::default()));
     let first = engine.next_message_id();
     let second = engine.next_message_id();
+    assert_eq!(engine.layer(), LAYER, "the engine reports the host's layer");
     assert!(second > first, "identifiers are monotonic");
     assert_eq!((first & 0xffff_fffc) + 4, second & 0xffff_fffc, "the counter grows by 4");
     engine.close();
@@ -78,7 +100,7 @@ fn message_identifiers_grow_and_stay_second_aligned() {
 #[test]
 fn closing_an_engine_stops_its_queue() {
     let dir = temp_dir();
-    let engine = Engine::start(settings(&dir), Arc::new(Recorder::default())).expect("start");
+    let engine = start(&dir, Arc::new(Recorder::default()));
     engine.close();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -86,9 +108,10 @@ fn closing_an_engine_stops_its_queue() {
 #[test]
 fn a_request_after_close_is_refused() {
     let dir = temp_dir();
-    let engine = Engine::start(settings(&dir), Arc::new(Recorder::default())).expect("start");
+    let engine = start(&dir, Arc::new(Recorder::default()));
     engine.close();
     // Nothing can be queued once the worker is stopped; the token is not kept.
-    let _ = Duration::from_millis(1);
+    assert!(!engine.submit(1, vec![0, 0, 0, 0]), "a closed engine refuses requests");
+    engine.close();
     let _ = std::fs::remove_dir_all(&dir);
 }

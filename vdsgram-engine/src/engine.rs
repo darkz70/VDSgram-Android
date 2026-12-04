@@ -6,6 +6,12 @@
 //! submitting a request only queues it, and the callback runs on the engine's
 //! runtime thread.
 //!
+//! The host's TL objects belong to the client's own layer (235 in the stock
+//! client), while grammers opens its connections with its bundled schema. Each
+//! queued body is therefore wrapped in `invokeWithLayer` with the host's layer,
+//! which tells Telegram how to read that body without touching the connection
+//! handshake grammers performs.
+//!
 //! Update delivery is deliberately not implemented here. The stock client
 //! already diffs its state after a connection; the next step is to feed it the
 //! `updates` containers that grammers receives, which needs the client's own
@@ -17,10 +23,14 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jni::objects::GlobalRef;
-use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
-use vdsgram_telegram::{Error, RawSession, Settings};
+use tokio::task::JoinSet;
+use vdsgram_telegram::{Error, RawError, RawSession, Settings};
 
+use crate::tgnet;
+
+/// `invokeWithLayer#da9b0d0d layer:int query:!X = X;`
+const INVOKE_WITH_LAYER: u32 = 0xda9b_0d0d;
 
 /// What to do when an answer arrives.
 pub trait Callbacks: Send + Sync + 'static {
@@ -39,69 +49,97 @@ struct Pending {
 /// The host shows a generic error for a refused request.
 pub const ERROR_GENERIC: i32 = 400;
 
+/// Connection states of the host.
+pub const STATE_CONNECTED: i32 = 3;
+pub const STATE_CONNECTING: i32 = 1;
+pub const STATE_DISCONNECTED: i32 = 2;
+
 pub struct Engine {
-    runtime: Runtime,
-    _handle: Handle,
     session: Arc<RawSession>,
     callbacks: Arc<dyn Callbacks>,
     queue: Mutex<Option<mpsc::UnboundedSender<Pending>>>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     in_flight: Mutex<HashMap<i32, ()>>,
     next_message_id: AtomicI64,
-    closed: Mutex<bool>,
+    state: Mutex<i32>,
+    layer: i32,
 }
 
 impl Engine {
-    /// Opens the session and starts the worker thread.
-    pub fn start(settings: Settings, callbacks: Arc<dyn Callbacks>) -> Result<Self, Error> {
+    /// Opens the session and starts the worker thread. The thread owns the
+    /// runtime, so the engine keeps running after this call returns.
+    pub fn start(settings: Settings, layer: i32, callbacks: Arc<dyn Callbacks>) -> Result<Self, Error> {
+        Self::start_with_session(settings, layer, None, callbacks)
+    }
+
+    /// Opens the session, imports the account of the stock client when its
+    /// file is present, and starts the worker thread.
+    pub fn start_with_session(
+        settings: Settings,
+        layer: i32,
+        tgnet_path: Option<std::path::PathBuf>,
+        callbacks: Arc<dyn Callbacks>,
+    ) -> Result<Self, Error> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .thread_name("vdsgram-engine")
             .build()
             .map_err(|e| Error::Configuration(e.to_string()))?;
-        let handle = runtime.handle().clone();
         let session = Arc::new(runtime.block_on(RawSession::open(settings))?);
-        let (tx, mut rx) = mpsc::unbounded_channel::<Pending>();
+        // The stock client already holds the account's authorization key; the
+        // engine reuses it so the user stays signed in.
+        if let Some(account) = tgnet_path
+            .as_deref()
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|data| tgnet::read(&data))
         {
+            let _ = runtime.block_on(session.import_auth_key(account.dc_id, account.auth_key));
+        }
+        let (tx, rx) = mpsc::unbounded_channel::<Pending>();
+
+        let worker = {
             let callbacks = Arc::clone(&callbacks);
             let session = Arc::clone(&session);
-            handle.spawn(async move {
-                while let Some(request) = rx.recv().await {
-                    let callbacks = Arc::clone(&callbacks);
-                    let session = Arc::clone(&session);
-                    tokio::spawn(async move {
-                        match session.home_dc() {
-                            Ok(dc) => match session.invoke(dc, &request.body).await {
-                                Ok(body) => callbacks.on_complete(request.token, Some(body), None),
-                                Err(error) => callbacks.on_complete(
-                                    request.token,
-                                    None,
-                                    Some((ERROR_GENERIC, error)),
-                                ),
-                            },
-                            Err(error) => callbacks.on_complete(
-                                request.token,
-                                None,
-                                Some((ERROR_GENERIC, error.to_string())),
-                            ),
+            std::thread::Builder::new()
+                .name("vdsgram-engine".into())
+                .spawn(move || {
+                    runtime.block_on(async move {
+                        let mut tasks = JoinSet::new();
+                        let mut rx = rx;
+                        loop {
+                            tokio::select! {
+                                request = rx.recv() => {
+                                    let Some(request) = request else { break };
+                                    let callbacks = Arc::clone(&callbacks);
+                                    let session = Arc::clone(&session);
+                                    tasks.spawn(async move {
+                                        answer(session, request, callbacks, layer).await;
+                                    });
+                                }
+                                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+                            }
                         }
+                        // Answers already being written are still delivered: the
+                        // callback copies the bytes before the task ends.
+                        while let Some(_) = tasks.join_next().await {}
                     });
-                }
-            });
-        }
+                })
+                .map_err(|e| Error::Configuration(e.to_string()))?
+        };
+
         Ok(Self {
-            runtime,
-            _handle: handle,
             session,
             callbacks,
             queue: Mutex::new(Some(tx)),
+            worker: Mutex::new(Some(worker)),
             in_flight: Mutex::new(HashMap::new()),
             next_message_id: AtomicI64::new(0),
-            closed: Mutex::new(false),
+            state: Mutex::new(STATE_DISCONNECTED),
+            layer,
         })
     }
 
-    /// True when a permanent authorization key is stored, so the host may skip
-    /// its own key exchange for this session.
+    /// True when a permanent authorization key is stored.
     pub fn has_auth_key(&self) -> bool {
         self.session.has_auth_key()
     }
@@ -120,7 +158,7 @@ impl Engine {
             in_flight.remove(&token);
             return false;
         }
-        self.callbacks.on_state(STATE_CONNECTING);
+        self.set_state(STATE_CONNECTING);
         true
     }
 
@@ -141,21 +179,32 @@ impl Engine {
         (seconds << 32) | counter
     }
 
-    /// Stops the worker and waits for the runtime to finish.
-    pub fn close(self) {
-        if let Ok(mut closed) = self.closed.lock() {
-            *closed = true;
+    /// The layer the host's TL objects are serialized with.
+    pub fn layer(&self) -> i32 {
+        self.layer
+    }
+
+    fn set_state(&self, state: i32) {
+        if let Ok(mut current) = self.state.lock() {
+            if *current == state {
+                return;
+            }
+            *current = state;
         }
+        self.callbacks.on_state(state);
+    }
+
+    /// Stops the worker and waits for the answers already in flight.
+    pub fn close(&self) {
         if let Ok(mut queue) = self.queue.lock() {
             queue.take();
         }
-        self.runtime.shutdown_timeout(std::time::Duration::from_secs(2));
-        self.callbacks.on_state(STATE_DISCONNECTED);
-    }
-
-    /// The runtime, for hosts that need to enter it before calling the engine.
-    pub fn runtime(&self) -> &Runtime {
-        &self.runtime
+        if let Ok(mut worker) = self.worker.lock() {
+            if let Some(worker) = worker.take() {
+                let _ = worker.join();
+            }
+        }
+        self.set_state(STATE_DISCONNECTED);
     }
 
     /// The session, for a host that wants to read its authorization state.
@@ -164,14 +213,62 @@ impl Engine {
     }
 }
 
-/// Connection states of the host.
-pub const STATE_CONNECTED: i32 = 3;
-pub const STATE_CONNECTING: i32 = 1;
-pub const STATE_DISCONNECTED: i32 = 2;
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
 
 impl std::fmt::Debug for Engine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Engine").field("has_auth_key", &self.has_auth_key()).finish()
+        f.debug_struct("Engine")
+            .field("has_auth_key", &self.has_auth_key())
+            .field("layer", &self.layer)
+            .finish()
+    }
+}
+
+/// Sends one query and reports the answer. The host's layer is applied here so
+/// the client keeps its own schema untouched.
+async fn answer(session: Arc<RawSession>, request: Pending, callbacks: Arc<dyn Callbacks>, layer: i32) {
+    let dc = match session.home_dc() {
+        Ok(dc) => dc,
+        Err(error) => {
+            callbacks.on_complete(request.token, None, Some((ERROR_GENERIC, error.to_string())));
+            return;
+        }
+    };
+    let body = wrap_in_layer(&request.body, layer);
+    match session.invoke(dc, &body).await {
+        Ok(body) => {
+            callbacks.on_state(STATE_CONNECTED);
+            callbacks.on_complete(request.token, Some(body), None);
+        }
+        Err(error) => {
+            let (code, text) = describe(&error);
+            callbacks.on_complete(request.token, None, Some((code, text)));
+        }
+    }
+}
+
+/// `invokeWithLayer#da9b0d0d layer:int query:!X = X;` in front of the host's
+/// body. Telegram reads the rest of the message with that layer.
+pub fn wrap_in_layer(body: &[u8], layer: i32) -> Vec<u8> {
+    let mut wrapped = Vec::with_capacity(body.len() + 8);
+    wrapped.extend_from_slice(&INVOKE_WITH_LAYER.to_le_bytes());
+    wrapped.extend_from_slice(&layer.to_le_bytes());
+    wrapped.extend_from_slice(body);
+    wrapped
+}
+
+/// Turns a raw failure into the code and text the host shows, keeping the
+/// server's own error names (`FLOOD_WAIT_31`, `PHONE_MIGRATE_2`, ...) so the
+/// client's own error handling reacts to them. A transport failure is a
+/// generic error, exactly as the stock engine reports one.
+pub fn describe(error: &RawError) -> (i32, String) {
+    match error {
+        RawError::Rpc { code, text } => (*code, text.clone()),
+        RawError::Network(text) => (ERROR_GENERIC, text.clone()),
     }
 }
 
@@ -195,10 +292,7 @@ impl Callbacks for JavaCallbacks {
         };
         let text = error.as_ref().map(|(_, text)| text.clone()).unwrap_or_default();
         let message: jni::sys::jstring = match env.new_string(text) {
-            Ok(string) => {
-                let raw = string.into_raw();
-                raw
-            }
+            Ok(string) => string.into_raw(),
             Err(_) => std::ptr::null_mut(),
         };
         let code = error.as_ref().map(|(code, _)| *code).unwrap_or(0);
@@ -230,25 +324,4 @@ impl Callbacks for JavaCallbacks {
         let Ok(mut env) = self.vm.attach_current_thread() else { return };
         let _ = env.call_method(&self.state, "run", "(I)V", &[jni::objects::JValue::Int(state)]);
     }
-}
-
-/// Parses the small JSON object the host passes to `nativeOpen`.
-pub fn parse_config(text: &str) -> Option<(i32, String, String)> {
-    let field = |name: &str| -> Option<String> {
-        let start = text.find(&format!("\"{name}\""))? + name.len() + 2;
-        let rest = text[start..].trim_start().strip_prefix(':')?.trim_start();
-        if let Some(rest) = rest.strip_prefix('"') {
-            Some(rest[..rest.find('"')?].to_string())
-        } else {
-            let end = rest.find([',', '}']).unwrap_or(rest.len());
-            Some(rest[..end].trim().to_string())
-        }
-    };
-    let api_id = field("api_id")?.parse().ok()?;
-    let api_hash = field("api_hash").unwrap_or_default();
-    let data_dir = field("data_dir")?;
-    if api_id <= 0 || data_dir.is_empty() {
-        return None;
-    }
-    Some((api_id, api_hash, data_dir))
 }

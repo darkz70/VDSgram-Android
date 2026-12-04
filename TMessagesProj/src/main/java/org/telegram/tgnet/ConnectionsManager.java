@@ -278,6 +278,7 @@ public class ConnectionsManager extends BaseController {
         rustEngine = VdsgramEngine.preferred() && UserConfig.getInstance(currentAccount).isClientActivated();
         if (rustEngine) {
             VdsgramEngine.open(currentAccount, BuildVars.APP_ID, BuildVars.APP_HASH, configPath,
+                configPath + "/tgnet.dat", TLRPC.LAYER,
                 (token, errorCode, body, errorText) -> {
                     if (body == null) {
                         onRequestComplete(currentAccount, token, 0, errorCode, errorText, 0,

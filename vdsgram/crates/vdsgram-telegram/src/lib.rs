@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use grammers_client::client::{LoginToken, PasswordToken};
-use grammers_client::{Client, SenderPool, SignInError};
+use grammers_client::{Client, SenderPool, SignInError, InvocationError};
 use grammers_client::sender::SenderPoolHandle;
 use grammers_session::storages::SqliteSession;
 pub use grammers_session::types::{PeerId, PeerKind, PeerRef};
@@ -135,8 +135,27 @@ impl RawSession {
     }
 
     /// Sends one serialized TL function and returns the raw serialized answer.
-    pub async fn invoke(&self, dc: i32, body: &[u8]) -> Result<Vec<u8>, String> {
-        self.handle.invoke_in_dc(dc, body.to_vec()).await.map_err(|e| e.to_string())
+    pub async fn invoke(&self, dc: i32, body: &[u8]) -> Result<Vec<u8>, RawError> {
+        self.handle
+            .invoke_in_dc(dc, body.to_vec())
+            .await
+            .map_err(RawError::from)
+    }
+
+    /// Takes over the account of another client: the key of the signed-in user
+    /// and the datacenter that holds it. An existing key is never replaced.
+    pub async fn import_auth_key(&self, dc_id: i32, auth_key: [u8; 256]) -> Result<(), Error> {
+        use grammers_session::Session as _;
+        if self.has_auth_key() {
+            return Ok(());
+        }
+        let Some(mut option) = self.session.dc_option(dc_id) else {
+            return Err(Error::State(format!("unknown datacenter {dc_id}")));
+        };
+        option.auth_key = Some(auth_key);
+        self.session.set_dc_option(&option).await;
+        self.session.set_home_dc_id(dc_id).await;
+        Ok(())
     }
 
     /// Takes the update stream once; later calls return `None`.
@@ -156,6 +175,55 @@ impl RawSession {
 impl fmt::Debug for RawSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("RawSession")
+    }
+}
+
+/// A failure of a raw request, in the terms the host's client already uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RawError {
+    /// The server refused the request with its own code and error name, such
+    /// as `420 FLOOD_WAIT_31` or `303 PHONE_MIGRATE_2`.
+    Rpc { code: i32, text: String },
+    /// The request never reached the server or the answer was unreadable.
+    Network(String),
+}
+
+impl RawError {
+    /// The server's code, or the generic code the host shows for a transport
+    /// failure.
+    pub fn code(&self) -> i32 {
+        match self {
+            Self::Rpc { code, .. } => *code,
+            Self::Network(_) => 0,
+        }
+    }
+}
+
+impl fmt::Display for RawError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rpc { code, text } => write!(f, "{code} {text}"),
+            Self::Network(text) => f.write_str(text),
+        }
+    }
+}
+
+impl std::error::Error for RawError {}
+
+impl From<grammers_client::InvocationError> for RawError {
+    fn from(error: grammers_client::InvocationError) -> Self {
+        match error {
+            InvocationError::Rpc(rpc) => {
+                // The client expects one string, as Telegram's own clients send
+                // it: the error name with the numeric suffix appended.
+                let text = match rpc.value {
+                    Some(value) => format!("{}_{}", rpc.name, value),
+                    None => rpc.name,
+                };
+                Self::Rpc { code: rpc.code, text }
+            }
+            other => Self::Network(other.to_string()),
+        }
     }
 }
 

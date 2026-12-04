@@ -14,6 +14,7 @@
 
 pub mod engine;
 mod jni;
+pub mod tgnet;
 
 pub use engine::Engine;
 

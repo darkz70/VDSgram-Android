@@ -67,16 +67,28 @@ public final class VdsgramEngine {
      * @param apiId    the application identifier of the APK
      * @param apiHash  the application hash of the APK
      * @param dataDir  the account's private files directory
+     * @param stock    the stock engine's database, whose account is reused
+     * @param layer    the TL layer this client serializes its objects with
      * @return the session handle, or 0 when the configuration is not usable
      */
-    public static long open(int account, int apiId, String apiHash, String dataDir,
-                            RequestCallback complete, StateCallback state) {
+    public static long open(int account, int apiId, String apiHash, String dataDir, String stock,
+                            int layer, RequestCallback complete, StateCallback state) {
         if (!loaded) return 0;
         synchronized (LOCK) {
             if (handle != 0) return handle;
-            handle = nativeOpen(account, apiId, apiHash, dataDir, complete, state);
+            handle = nativeOpen(account, apiId, apiHash, dataDir, stock, layer, complete, state);
             return handle;
         }
+    }
+
+    /**
+     * The TL layer of the running engine, as the client handed it over. A
+     * client must serialize its objects with this layer when it asks the
+     * engine to carry them.
+     */
+    public static int layer() {
+        long session = handle;
+        return session == 0 ? 0 : nativeLayer(session);
     }
 
     /** True when the stored session already has an authorization key. */
@@ -136,7 +148,9 @@ public final class VdsgramEngine {
     }
 
     private static native long nativeOpen(int account, int apiId, String apiHash, String dataDir,
-                                          RequestCallback complete, StateCallback state);
+                                          String stock, int layer, RequestCallback complete,
+                                          StateCallback state);
+    private static native int nativeLayer(long handle);
     private static native boolean nativeHasAuthKey(long handle);
     private static native boolean nativeSend(long handle, int token, byte[] body);
     private static native void nativeCancel(long handle, int token);

@@ -1,6 +1,6 @@
 //! The exported methods the host calls.
 //!
-//! Names follow `org.vdsgram.engine.VdsgramEngine`, so `System.loadLibrary`
+//! Names follow `org.telegram.tgnet.VdsgramEngine`, so `System.loadLibrary`
 //! finds them without a registration call. A handle is a leaked
 //! `Arc<Engine>`; the host releases it with `nativeClose`.
 //!
@@ -38,6 +38,8 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
     api_id: jint,
     api_hash: JString,
     data_dir: JString,
+    stock_config: JString,
+    layer: jint,
     complete: JObject,
     state: JObject,
 ) -> jlong {
@@ -45,7 +47,11 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
     let hash: String = hash.into();
     let Ok(dir) = env.get_string(&data_dir) else { return 0 };
     let dir: String = dir.into();
-    if api_id <= 0 || dir.is_empty() {
+    let stock = env
+        .get_string(&stock_config)
+        .map(String::from)
+        .unwrap_or_default();
+    if api_id <= 0 || dir.is_empty() || layer <= 0 {
         return 0;
     }
     let Ok(vm) = env.get_java_vm() else { return 0 };
@@ -58,14 +64,24 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeOpen(
         api_hash: hash,
         session_path: std::path::Path::new(&dir).join(format!("vdsgram-engine{account}.session")),
     };
-    match Engine::start(settings, callbacks) {
+    let stock_config = (!stock.is_empty()).then(|| std::path::PathBuf::from(stock));
+    match Engine::start_with_session(settings, layer, stock_config, callbacks) {
         Ok(engine) => Arc::into_raw(Arc::new(engine)) as jlong,
         Err(_) => 0,
     }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeHasAuthKey(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeLayer(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    engine(handle).map(|engine| engine.layer()).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeHasAuthKey(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -74,7 +90,7 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeHasAuthKey(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeSend(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeSend(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -87,7 +103,7 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeSend(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeCancel(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeCancel(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -99,7 +115,7 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeCancel(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeMessageId(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeMessageId(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -108,7 +124,7 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeMessageId(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeClose(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeClose(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -116,11 +132,9 @@ pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeClose(
     if handle == 0 {
         return;
     }
-    let boxed = unsafe { Box::from_raw(handle as *mut Arc<Engine>) };
-    let engine: Arc<Engine> = *boxed;
-    if let Ok(engine) = Arc::try_unwrap(engine) {
-        engine.close();
-    }
+    let engine = unsafe { Box::from_raw(handle as *mut Arc<Engine>) };
+    engine.close();
+    drop(engine);
 }
 
 /// Whether the APK was built with the engine. The library is only packaged in
@@ -135,7 +149,7 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativePreferred(
 
 /// The engine version, for the host's about screen and for bug reports.
 #[no_mangle]
-pub extern "system" fn Java_org_vdsgram_engine_VdsgramEngine_nativeVersion(
+pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeVersion(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
