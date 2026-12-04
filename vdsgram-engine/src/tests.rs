@@ -103,7 +103,7 @@ fn a_request_after_close_is_refused() {
     let engine = start(&dir, Arc::new(Recorder::default()));
     engine.close();
     // Nothing can be queued once the worker is stopped; the token is not kept.
-    assert!(!engine.submit(1, vec![0, 0, 0, 0]), "a closed engine refuses requests");
+    assert!(!engine.submit(1, vec![0, 0, 0, 0], None), "a closed engine refuses requests");
     engine.close();
     let _ = std::fs::remove_dir_all(&dir);
 }

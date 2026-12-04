@@ -492,7 +492,7 @@ public class ConnectionsManager extends BaseController {
     private void sendViaEngine(TLObject object, RequestDelegate onComplete,
                                RequestDelegateTimestamp onCompleteTimestamp,
                                QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket,
-                               int requestToken) {
+                               int datacenterId, int requestToken) {
         final EngineSerializer serialized = new EngineSerializer(object.getObjectSize());
         object.serializeToStream(serialized);
         object.freeResources();
@@ -529,7 +529,7 @@ public class ConnectionsManager extends BaseController {
                 }
             });
         }, onQuickAck, onWriteToSocket);
-        if (!VdsgramEngine.submit(requestToken, serialized.toByteArray())) {
+        if (!VdsgramEngine.submit(requestToken, serialized.toByteArray(), datacenterId)) {
             onRequestComplete(currentAccount, requestToken, 0, -2000, "Rust engine is not running",
                     0, System.currentTimeMillis(), 0, 0);
         }
@@ -540,7 +540,8 @@ public class ConnectionsManager extends BaseController {
             FileLog.d("send request " + object + " with token = " + requestToken);
         }
         if (rustEngine) {
-            sendViaEngine(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, requestToken);
+            sendViaEngine(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket,
+                    datacenterId, requestToken);
             return;
         }
         try {
@@ -740,11 +741,29 @@ public class ConnectionsManager extends BaseController {
                     Utilities.stageQueue.postRunnable(onCancelled);
                 });
             }
+            if (rustEngine) {
+                // The engine has no server-side cancellation: drop the token so
+                // a late answer is ignored, exactly as the stock engine does.
+                VdsgramEngine.cancel(token);
+                RequestCallbacks callbacks = requestCallbacks.remove(token);
+                if (callbacks != null && callbacks.onCancelled != null) {
+                    callbacks.onCancelled.run();
+                }
+                return;
+            }
             native_cancelRequest(currentAccount, token, notifyServer);
         });
     }
 
     public void cleanup(boolean resetKeys) {
+        if (rustEngine) {
+            // The stock engine drops its keys here; the Rust engine has no key
+            // of its own to drop when the account is reset, so it only stops.
+            if (resetKeys) {
+                VdsgramEngine.close();
+            }
+            return;
+        }
         native_cleanUp(currentAccount, resetKeys);
     }
 

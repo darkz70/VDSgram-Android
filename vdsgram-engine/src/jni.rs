@@ -99,10 +99,13 @@ pub extern "system" fn Java_org_telegram_tgnet_VdsgramEngine_nativeSend(
     handle: jlong,
     token: jint,
     body: jni::objects::JByteArray,
+    datacenter: jint,
 ) -> jboolean {
     let Some(engine) = engine(handle) else { return 0 };
     let Ok(bytes) = env.convert_byte_array(&body) else { return 0 };
-    engine.submit(token, bytes) as jboolean
+    // `Integer.MAX_VALUE` is the host's "the account's own datacenter".
+    let datacenter = (datacenter > 0 && datacenter != i32::MAX).then_some(datacenter);
+    engine.submit(token, bytes, datacenter) as jboolean
 }
 
 #[no_mangle]

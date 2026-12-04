@@ -46,6 +46,8 @@ pub trait Callbacks: Send + Sync + 'static {
 struct Pending {
     token: i32,
     body: Vec<u8>,
+    /// The datacenter the host addressed, or `None` for the account's own.
+    datacenter: Option<i32>,
 }
 
 /// The host shows a generic error for a refused request.
@@ -159,14 +161,14 @@ impl Engine {
     }
 
     /// Queues one serialized TL function. Returns `false` after `close`.
-    pub fn submit(&self, token: i32, body: Vec<u8>) -> bool {
+    pub fn submit(&self, token: i32, body: Vec<u8>, datacenter: Option<i32>) -> bool {
         let Ok(mut in_flight) = self.in_flight.lock() else { return false };
         if in_flight.insert(token, ()).is_some() {
             // The host reuses tokens only after an answer; ignore duplicates.
             return false;
         }
         let queued = self.queue.lock().ok().and_then(|queue| {
-            queue.as_ref().map(|tx| tx.send(Pending { token, body }).is_ok())
+            queue.as_ref().map(|tx| tx.send(Pending { token, body, datacenter }).is_ok())
         }).unwrap_or(false);
         if !queued {
             in_flight.remove(&token);
@@ -245,12 +247,17 @@ impl std::fmt::Debug for Engine {
 /// Sends one query and reports the answer. The host's layer is applied here so
 /// the client keeps its own schema untouched.
 async fn answer(session: Arc<RawSession>, request: Pending, callbacks: Arc<dyn Callbacks>, layer: i32) {
-    let dc = match session.home_dc() {
-        Ok(dc) => dc,
-        Err(error) => {
-            callbacks.on_complete(request.token, None, Some((ERROR_GENERIC, error.to_string())));
-            return;
-        }
+    // A request addressed to another datacenter goes there: grammers negotiates
+    // that datacenter's own key when the session has none yet.
+    let dc = match request.datacenter {
+        Some(dc) => dc,
+        None => match session.home_dc() {
+            Ok(dc) => dc,
+            Err(error) => {
+                callbacks.on_complete(request.token, None, Some((ERROR_GENERIC, error.to_string())));
+                return;
+            }
+        },
     };
     let body = wrap_in_layer(&request.body, layer);
     match session.invoke(dc, &body).await {

@@ -111,10 +111,15 @@ public final class VdsgramEngine {
     /**
      * The serialized body of a TL function, with a token that the caller has
      * already registered with {@link ConnectionsManager}.
+     *
+     * @param datacenterId the datacenter the client addressed, or
+     *                     {@link ConnectionsManager#DEFAULT_DATACENTER_ID}
+     *                     for the account's own one
      */
-    public static boolean submit(int token, byte[] body) {
+    public static boolean submit(int token, byte[] body, int datacenterId) {
         long session = handle;
-        return session != 0 && body != null && body.length >= 4 && nativeSend(session, token, body);
+        return session != 0 && body != null && body.length >= 4
+                && nativeSend(session, token, body, datacenterId);
     }
 
     /** Telegram message identifiers of the engine's own clock. */
@@ -158,7 +163,7 @@ public final class VdsgramEngine {
                                           StateCallback state, UpdateCallback update);
     private static native int nativeLayer(long handle);
     private static native boolean nativeHasAuthKey(long handle);
-    private static native boolean nativeSend(long handle, int token, byte[] body);
+    private static native boolean nativeSend(long handle, int token, byte[] body, int datacenterId);
     private static native void nativeCancel(long handle, int token);
     private static native long nativeMessageId(long handle);
     private static native void nativeClose(long handle);
