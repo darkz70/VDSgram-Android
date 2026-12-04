@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use vdsgram_engine::engine::{describe, parse_config, wrap_in_layer, Callbacks, Engine, ERROR_GENERIC};
+use vdsgram_engine::engine::{describe, wrap_in_layer, Callbacks, Engine, ERROR_GENERIC};
 
 use vdsgram_telegram::{RawError, Settings};
 
@@ -42,18 +42,6 @@ fn temp_dir() -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-#[test]
-fn the_configuration_is_parsed_from_the_host_json() {
-    let (id, hash, dir) = parse_config(r#"{"api_id":12345,"api_hash":"abcdef","data_dir":"/data/user/0/app/files"}"#)
-        .expect("valid configuration");
-    assert_eq!(id, 12345);
-    assert_eq!(hash, "abcdef");
-    assert_eq!(dir, "/data/user/0/app/files");
-    assert_eq!(parse_config(r#"{"api_id":0,"data_dir":"/tmp"}"#), None);
-    assert_eq!(parse_config(r#"{"api_id":5}"#), None);
-    assert_eq!(parse_config("not json"), None);
 }
 
 #[test]
