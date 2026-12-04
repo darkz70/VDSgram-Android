@@ -111,18 +111,49 @@ fn read_datacenter(cursor: &mut Cursor) -> Option<(u32, Option<[u8; 256]>)> {
     }
     // The key is a raw int32 length followed by the raw bytes, not a TL
     // byte array: `Datacenter::serializeToStream` writes it that way.
-    let length = cursor.int32()?;
-    let key = match length {
-        0 => None,
+    let key = read_key(cursor, version)?;
+    // The record continues; the next one starts after it.
+    cursor.int64()?; // identifier of the permanent key
+    if version >= 8 {
+        read_key(cursor, version)?; // temporary key
+        cursor.int64()?; // its identifier
+    }
+    if version >= 12 {
+        read_key(cursor, version)?; // temporary media key
+        cursor.int64()?; // its identifier
+    }
+    cursor.int32()?; // the datacenter is authorized
+    skip_salts(cursor)?;
+    if version >= 13 {
+        skip_salts(cursor)?; // media salts
+    }
+    Some((dc_id, key))
+}
+
+/// A raw length-prefixed key, or `None` when the datacenter has none.
+fn read_key(cursor: &mut Cursor, _version: u32) -> Option<Option<[u8; 256]>> {
+    match cursor.int32()? {
+        0 => Some(None),
         256 => {
             let mut key = [0u8; 256];
             key.copy_from_slice(cursor.take(256)?);
-            Some(key)
+            Some(Some(key))
         }
         // A truncated or damaged key makes the rest of the file unreadable.
-        _ => return None,
-    };
-    Some((dc_id, key))
+        _ => None,
+    }
+}
+
+/// A list of server salts: `valid_since`, `valid_until` and the salt itself.
+fn skip_salts(cursor: &mut Cursor) -> Option<()> {
+    let count = cursor.int32()? as usize;
+    for _ in 0..count {
+        cursor.int32()?;
+        cursor.int32()?;
+        cursor.int64()?;
+    }
+    Some(())
+}
 }
 
 /// A little-endian reader of the stock engine's stream.
